@@ -1,0 +1,179 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
+      "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    --accent-navy: #1e3a8a;
+    --accent-blue: #1d4ed8;
+    --paper-bg: #ffffff;
+    --canvas-bg: #f4f6f9;
+    --ink-primary: #141b29;
+    --ink-secondary: #475569;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    color: var(--ink-primary);
+    background-color: var(--canvas-bg);
+    font-feature-settings: "tnum" 0;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    caret-color: var(--accent-blue);
+  }
+
+  /* Custom subtle scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  /* Native <dialog> modal scroll containment (Modern Web Guidance) */
+  dialog:modal {
+    overscroll-behavior: contain;
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    max-width: min(94vw, 560px);
+    max-height: min(92dvh, 760px);
+    overflow: visible;
+  }
+
+  dialog::backdrop {
+    background: rgb(15 23 42 / 0.48);
+    backdrop-filter: blur(2px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+}
+
+/* Tab underline via border on pseudo-element (WCAG 1.4.1 & forced-colors safe) */
+.workspace-tab {
+  position: relative;
+}
+
+.workspace-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  border-block-end: 2.5px solid var(--accent-blue);
+}
+
+/* Responsive table container */
+.table-scroll-region {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.table-scroll-region:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Official A4 sheet styling on screen */
+.a4-document-sheet {
+  background: var(--paper-bg);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 8px 24px rgb(15 23 42 / 0.04);
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+/* Inline editable subtle highlight */
+.inline-edit-field {
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.inline-edit-field:hover {
+  background-color: #f8fafc;
+}
+
+.inline-edit-field:focus {
+  outline: none;
+  background-color: #eff6ff;
+  box-shadow: inset 0 0 0 1.5px #2563eb;
+}
+
+/* Crisp A4 Print Stylesheet */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm 14mm 15mm 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 10.5pt;
+    line-height: 1.5;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-full {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .a4-document-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  table {
+    page-break-inside: auto;
+    border-collapse: collapse !important;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  input,
+  textarea,
+  select {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    resize: none !important;
+    padding: 0 !important;
+  }
+}
