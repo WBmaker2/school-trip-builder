@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Check, Copy, Scissors, Smartphone } from "lucide-react";
+import { Check, Copy, RefreshCw, Scissors, Smartphone } from "lucide-react";
 import { calculateBudgetSummary, formatKrw } from "../../services/budgetCalculator";
+import { syncParentNoticeBudget } from "../../services/noticeBudgetSync";
 import type { FieldTripPlan } from "../../types/fieldTrip";
 
 interface ParentNoticeTabProps {
@@ -44,8 +45,41 @@ export function ParentNoticeTab({
     }
   };
 
+  const autoSync = plan.autoSyncNoticeBudget !== false;
+
+  const handleToggleAutoSync = () => {
+    onChangePlan((prev) => {
+      const nextAuto = prev.autoSyncNoticeBudget === false;
+      const updated: FieldTripPlan = {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        autoSyncNoticeBudget: nextAuto,
+      };
+      return nextAuto ? syncParentNoticeBudget(updated) : updated;
+    });
+  };
+
   return (
     <div className="mx-auto max-w-[920px] space-y-6">
+      {/* Sync toggle banner */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200/80 bg-blue-50/60 px-4 py-2.5 text-xs">
+        <div className="flex items-center gap-2 text-blue-950">
+          <RefreshCw className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+          <span>
+            예산표(탭 3)에서 금액을 수정하면 가정통신문과 모바일 알림장의 예상 경비가 자동으로 맞춰집니다.
+          </span>
+        </div>
+        <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-[#1E3A8A]">
+          <input
+            type="checkbox"
+            checked={autoSync}
+            onChange={handleToggleAutoSync}
+            className="h-3.5 w-3.5 rounded accent-[#1E3A8A]"
+          />
+          예산표 금액 자동 연동
+        </label>
+      </div>
+
       {/* Section 1: A4 Parent Notice + Detachable Consent Form */}
       <article className="a4-document-sheet p-6 sm:p-9">
         <header className="border-b-2 border-[#1E3A8A] pb-4 text-center">

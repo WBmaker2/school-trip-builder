@@ -1,10 +1,12 @@
-import type {
-  FieldTripFormInput,
-  FieldTripPlan,
-  SavedPlanSnapshot,
-  UnitPricePresets,
+import {
+  getTripDays,
+  type FieldTripFormInput,
+  type FieldTripPlan,
+  type SavedPlanSnapshot,
+  type UnitPricePresets,
 } from "../types/fieldTrip";
 import { DEFAULT_UNIT_PRICE_PRESETS } from "./budgetCalculator";
+import { generateDefaultBusAssignments } from "./busAssignment";
 
 const STORAGE_KEYS = {
   API_KEY: "stb_gemini_api_key_v1",
@@ -21,6 +23,54 @@ function isBrowserStorageAvailable(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Backward-compatible normalizer for v1.0 -> v1.4 FieldTripFormInput objects.
+ */
+export function normalizeFormInput(raw: FieldTripFormInput): FieldTripFormInput {
+  return {
+    ...raw,
+    tripDuration: raw.tripDuration ?? "당일",
+    waypoints: Array.isArray(raw.waypoints) ? raw.waypoints : [],
+    accommodation: raw.accommodation,
+  };
+}
+
+/**
+ * Backward-compatible normalizer for v1.0 -> v1.4 FieldTripPlan objects.
+ */
+export function normalizeFieldTripPlan(raw: FieldTripPlan): FieldTripPlan {
+  const tripDuration = raw.meta.tripDuration ?? "당일";
+  const tripDays = raw.meta.tripDays ?? getTripDays(tripDuration);
+  const busCount = Math.max(1, raw.meta.busCount || 1);
+
+  const normalizedBusAssignments =
+    Array.isArray(raw.busAssignments) && raw.busAssignments.length > 0
+      ? raw.busAssignments
+      : generateDefaultBusAssignments(
+          raw.meta.studentCount,
+          raw.meta.teacherCount,
+          busCount,
+          raw.meta.grade
+        );
+
+  return {
+    ...raw,
+    approvalLine: raw.approvalLine ?? "4step",
+    autoSyncNoticeBudget: raw.autoSyncNoticeBudget ?? true,
+    meta: {
+      ...raw.meta,
+      tripDuration,
+      tripDays,
+      waypoints: Array.isArray(raw.meta.waypoints) ? raw.meta.waypoints : [],
+    },
+    schedule: (raw.schedule ?? []).map((item) => ({
+      ...item,
+      day: item.day ?? 1,
+    })),
+    busAssignments: normalizedBusAssignments,
+  };
 }
 
 export const storageManager = {
@@ -63,6 +113,11 @@ export const storageManager = {
           typeof parsed.insuranceUnitPrice === "number" && parsed.insuranceUnitPrice >= 0
             ? parsed.insuranceUnitPrice
             : DEFAULT_UNIT_PRICE_PRESETS.insuranceUnitPrice,
+        accommodationUnitPrice:
+          typeof parsed.accommodationUnitPrice === "number" &&
+          parsed.accommodationUnitPrice >= 0
+            ? parsed.accommodationUnitPrice
+            : DEFAULT_UNIT_PRICE_PRESETS.accommodationUnitPrice,
       };
     } catch {
       return DEFAULT_UNIT_PRICE_PRESETS;
@@ -80,7 +135,12 @@ export const storageManager = {
       const raw = window.localStorage.getItem(STORAGE_KEYS.SAVED_PLANS);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? (parsed as SavedPlanSnapshot[]) : [];
+      if (!Array.isArray(parsed)) return [];
+      return (parsed as SavedPlanSnapshot[]).map((snap) => ({
+        ...snap,
+        plan: normalizeFieldTripPlan(snap.plan),
+        form: normalizeFormInput(snap.form),
+      }));
     } catch {
       return [];
     }
@@ -89,20 +149,25 @@ export const storageManager = {
   savePlanSnapshot(plan: FieldTripPlan, form: FieldTripFormInput): SavedPlanSnapshot[] {
     const existing = this.getSavedPlans();
     const now = new Date().toISOString();
+    const normalizedPlan = normalizeFieldTripPlan({ ...plan, updatedAt: now });
+    const normalizedForm = normalizeFormInput(form);
+
     const snapshot: SavedPlanSnapshot = {
-      id: plan.id,
-      title: plan.document.title || `${plan.meta.placeName} 현장체험학습 기본계획`,
-      placeName: plan.meta.placeName,
-      tripDate: plan.meta.tripDate,
-      schoolLevel: plan.meta.schoolLevel,
-      grade: plan.meta.grade,
-      studentCount: plan.meta.studentCount,
+      id: normalizedPlan.id,
+      title:
+        normalizedPlan.document.title ||
+        `${normalizedPlan.meta.placeName} 현장체험학습 기본계획`,
+      placeName: normalizedPlan.meta.placeName,
+      tripDate: normalizedPlan.meta.tripDate,
+      schoolLevel: normalizedPlan.meta.schoolLevel,
+      grade: normalizedPlan.meta.grade,
+      studentCount: normalizedPlan.meta.studentCount,
       updatedAt: now,
-      plan: { ...plan, updatedAt: now },
-      form: { ...form },
+      plan: normalizedPlan,
+      form: normalizedForm,
     };
 
-    const filtered = existing.filter((item) => item.id !== plan.id);
+    const filtered = existing.filter((item) => item.id !== normalizedPlan.id);
     const updated = [snapshot, ...filtered].slice(0, MAX_SAVED_PLANS);
 
     if (isBrowserStorageAvailable()) {
@@ -155,7 +220,7 @@ export const storageManager = {
     if (!isBrowserStorageAvailable()) return null;
     try {
       const raw = window.localStorage.getItem(STORAGE_KEYS.LAST_FORM);
-      return raw ? (JSON.parse(raw) as FieldTripFormInput) : null;
+      return raw ? normalizeFormInput(JSON.parse(raw) as FieldTripFormInput) : null;
     } catch {
       return null;
     }
@@ -163,6 +228,9 @@ export const storageManager = {
 
   setLastForm(form: FieldTripFormInput): void {
     if (!isBrowserStorageAvailable()) return;
-    window.localStorage.setItem(STORAGE_KEYS.LAST_FORM, JSON.stringify(form));
+    window.localStorage.setItem(
+      STORAGE_KEYS.LAST_FORM,
+      JSON.stringify(normalizeFormInput(form))
+    );
   },
 };

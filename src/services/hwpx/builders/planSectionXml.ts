@@ -1,10 +1,11 @@
-import type { FieldTripPlan } from "../../../types/fieldTrip";
+import { getTripDays, type FieldTripPlan } from "../../../types/fieldTrip";
 import {
   calculateBudgetSummary,
   calculateItemSubtotal,
   formatKrw,
 } from "../../budgetCalculator";
 import {
+  buildApprovalBoxTable,
   buildMultilineParagraphs,
   buildParagraph,
   buildSecPrParagraph,
@@ -22,6 +23,14 @@ export function buildPlanBodyFragments(
 ): string[] {
   const parts: string[] = [];
   const schoolLabel = plan.meta.schoolName || "○○학교";
+  const tripDays = plan.meta.tripDays ?? getTripDays(plan.meta.tripDuration);
+  const durationLabel = plan.meta.tripDuration ?? "당일";
+  const waypoints = plan.meta.waypoints ?? [];
+  const placeDisplay =
+    waypoints.length > 0
+      ? `${plan.meta.placeName} 외 ${waypoints.length}곳 (${waypoints.map((w) => w.placeName).join(", ")})`
+      : plan.meta.placeName;
+
   const summary = calculateBudgetSummary(
     plan.budgetItems,
     plan.meta.studentCount,
@@ -44,15 +53,27 @@ export function buildPlanBodyFragments(
     )
   );
 
+  // Official Approval Box (결재란)
+  const approvalBox = buildApprovalBoxTable(
+    ids,
+    plan.approvalLine ?? "4step",
+    `${schoolLabel} 내부결재 기안 붙임`
+  );
+  if (approvalBox) {
+    parts.push(approvalBox);
+  }
+
   // Overview summary table
   const overviewRows: TableRowSpec[] = [
     {
       isHeader: false,
       cells: [
         { text: "체험 일시", borderFillId: 3, charPrId: 4, paraPrId: 7 },
-        { text: `${plan.meta.tripDate} (${plan.meta.startTime} ~ ${plan.meta.endTime})` },
+        {
+          text: `${plan.meta.tripDate} [${durationLabel}] (${plan.meta.startTime} ~ ${plan.meta.endTime})`,
+        },
         { text: "체험 장소", borderFillId: 3, charPrId: 4, paraPrId: 7 },
-        { text: plan.meta.placeName },
+        { text: placeDisplay },
       ],
     },
     {
@@ -104,28 +125,55 @@ export function buildPlanBodyFragments(
 
   // 3. 세부 추진 일정
   parts.push(buildParagraph(ids, "3. 세부 추진 일정", { charPrId: 3, paraPrId: 3 }));
-  const scheduleRows: TableRowSpec[] = [
-    {
-      isHeader: true,
-      cells: [
-        { text: "시간" },
-        { text: "주요 활동 내용" },
-        { text: "장소" },
-        { text: "담당" },
-        { text: "안전 유의사항" },
-      ],
-    },
-    ...plan.schedule.map((row) => ({
-      cells: [
-        { text: row.timeRange, paraPrId: 7 },
-        { text: row.activity },
-        { text: row.location, paraPrId: 7 },
-        { text: row.leadRole, paraPrId: 7 },
-        { text: row.safetyNote },
-      ],
-    })),
-  ];
-  parts.push(buildTable(ids, [15, 28, 17, 13, 27], scheduleRows));
+  if (tripDays > 1) {
+    const scheduleRows: TableRowSpec[] = [
+      {
+        isHeader: true,
+        cells: [
+          { text: "일차" },
+          { text: "시간" },
+          { text: "주요 활동 내용" },
+          { text: "장소" },
+          { text: "담당" },
+          { text: "안전 유의사항" },
+        ],
+      },
+      ...plan.schedule.map((row) => ({
+        cells: [
+          { text: `${row.day ?? 1}일차`, paraPrId: 7, charPrId: 4 },
+          { text: row.timeRange, paraPrId: 7 },
+          { text: row.activity },
+          { text: row.location, paraPrId: 7 },
+          { text: row.leadRole, paraPrId: 7 },
+          { text: row.safetyNote },
+        ],
+      })),
+    ];
+    parts.push(buildTable(ids, [8, 14, 26, 16, 12, 24], scheduleRows));
+  } else {
+    const scheduleRows: TableRowSpec[] = [
+      {
+        isHeader: true,
+        cells: [
+          { text: "시간" },
+          { text: "주요 활동 내용" },
+          { text: "장소" },
+          { text: "담당" },
+          { text: "안전 유의사항" },
+        ],
+      },
+      ...plan.schedule.map((row) => ({
+        cells: [
+          { text: row.timeRange, paraPrId: 7 },
+          { text: row.activity },
+          { text: row.location, paraPrId: 7 },
+          { text: row.leadRole, paraPrId: 7 },
+          { text: row.safetyNote },
+        ],
+      })),
+    ];
+    parts.push(buildTable(ids, [15, 28, 17, 13, 27], scheduleRows));
+  }
 
   // 4. 인솔교사 역할 분담
   parts.push(buildParagraph(ids, "4. 인솔교사 역할 분담", { charPrId: 3, paraPrId: 3 }));
@@ -200,8 +248,43 @@ export function buildPlanBodyFragments(
       paraPrId: 4,
     })
   );
+
+  if (plan.safety.overnightSafety) {
+    parts.push(
+      buildParagraph(ids, "마. 숙박형 야간 생활지도 및 화재 대피 매뉴얼", {
+        charPrId: 0,
+        paraPrId: 4,
+      })
+    );
+    parts.push(
+      buildParagraph(
+        ids,
+        `1) 숙소 및 취침·점호 시각: ${plan.safety.overnightSafety.accommodationName || "지정 숙소"} (${plan.safety.overnightSafety.curfewTime})`,
+        { charPrId: 0, paraPrId: 5 }
+      )
+    );
+    parts.push(
+      buildMultilineParagraphs(
+        ids,
+        `2) 야간 순찰 계획: ${plan.safety.overnightSafety.nightPatrolPlan}`,
+        { charPrId: 0, paraPrId: 5 }
+      )
+    );
+    parts.push(
+      buildMultilineParagraphs(
+        ids,
+        `3) 화재·비상 대피 요령: ${plan.safety.overnightSafety.fireEvacuationNote}`,
+        { charPrId: 0, paraPrId: 5 }
+      )
+    );
+  }
+
+  const checklistLabel = plan.safety.overnightSafety ? "바." : "마.";
   parts.push(
-    buildParagraph(ids, "마. 사전 안전점검 체크리스트", { charPrId: 0, paraPrId: 4 })
+    buildParagraph(ids, `${checklistLabel} 사전 안전점검 체크리스트`, {
+      charPrId: 0,
+      paraPrId: 4,
+    })
   );
   plan.safety.preTripChecklist.forEach((item, idx) => {
     parts.push(
@@ -267,7 +350,7 @@ export function buildPlanBodyFragments(
     );
   });
 
-  // 참고 출처 (Google Maps & Google Search Attribution)
+  // 참고 출처
   if (plan.citations.maps.length > 0 || plan.citations.search.length > 0) {
     parts.push(buildParagraph(ids, "8. 조사 참고 출처", { charPrId: 3, paraPrId: 3 }));
     if (plan.citations.maps.length > 0) {

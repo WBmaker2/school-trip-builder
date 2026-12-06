@@ -120,4 +120,37 @@ describe("budgetCalculator", () => {
     expect(csv).toContain("학생 1인당 수익자부담경비");
     expect(csv).toContain(String(summary.perStudentCost));
   });
+
+  it("scales charter bus days, accommodation nights, and meal counts for 1박 2일 overnight trips", () => {
+    const items = buildInitialBudgetItems(
+      {
+        ...DEFAULT_FORM_INPUT,
+        tripDuration: "1박 2일",
+        mealOption: "단체식당",
+        accommodation: {
+          name: "경주 보문 리조트",
+          unitPricePerNight: 55000,
+        },
+      },
+      {
+        studentGroupFee: 4000,
+        studentFeeNote: "경주 통합 관람료",
+        teacherFreeAdmission: true,
+        teacherFee: 0,
+        estimatedMealUnitPrice: 12000,
+      }
+    );
+
+    const bus = items.find((i) => i.id === "budget-bus");
+    const accomStudent = items.find((i) => i.id === "budget-accom-student");
+    const mealStudent = items.find((i) => i.id === "budget-meal-student");
+
+    // 2 days * 650,000 = 1,300,000 per bus
+    expect(bus?.unitPrice).toBe(1300000);
+    // 1 night * 55,000 per student
+    expect(accomStudent?.unitPrice).toBe(55000);
+    expect(accomStudent?.category).toBe("숙박비");
+    // 1박 2일 => 3 meals * 12,000 = 36,000 per student
+    expect(mealStudent?.unitPrice).toBe(36000);
+  });
 });

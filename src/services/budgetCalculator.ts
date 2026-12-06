@@ -1,15 +1,17 @@
-import type {
-  BudgetItem,
-  BudgetSummary,
-  FieldTripFormInput,
-  Stage2VenueInfo,
-  UnitPricePresets,
+import {
+  getTripDays,
+  type BudgetItem,
+  type BudgetSummary,
+  type FieldTripFormInput,
+  type Stage2VenueInfo,
+  type UnitPricePresets,
 } from "../types/fieldTrip";
 
 export const DEFAULT_UNIT_PRICE_PRESETS: UnitPricePresets = {
   busUnitPrice: 650000,
   mealUnitPrice: 10000,
   insuranceUnitPrice: 1500,
+  accommodationUnitPrice: 55000,
 };
 
 /**
@@ -76,6 +78,7 @@ export function calculateBudgetSummary(
 
 /**
  * Builds deterministic initial budget line items from user form + Stage 2 grounded unit prices.
+ * Supports single-day, multi-waypoint, and overnight (1박 2일 / 2박 3일) trips.
  */
 export function buildInitialBudgetItems(
   form: FieldTripFormInput,
@@ -95,6 +98,10 @@ export function buildInitialBudgetItems(
       ? form.busCountOverride
       : recommendedBuses;
 
+  const tripDays = getTripDays(form.tripDuration);
+  const nights = Math.max(0, tripDays - 1);
+  const waypointCount = (form.waypoints ?? []).filter((w) => w.placeName.trim()).length;
+
   const studentFee = stage2 ? Math.max(0, Math.round(stage2.studentGroupFee)) : 3000;
   const teacherFree = stage2 ? stage2.teacherFreeAdmission : true;
   const teacherFee = teacherFree ? 0 : Math.max(0, Math.round(stage2?.teacherFee ?? 0));
@@ -102,22 +109,35 @@ export function buildInitialBudgetItems(
     stage2 && stage2.estimatedMealUnitPrice > 0
       ? Math.round(stage2.estimatedMealUnitPrice)
       : presets.mealUnitPrice;
+  const accommodationUnitPrice =
+    form.accommodation?.unitPricePerNight && form.accommodation.unitPricePerNight > 0
+      ? Math.round(form.accommodation.unitPricePerNight)
+      : presets.accommodationUnitPrice ?? DEFAULT_UNIT_PRICE_PRESETS.accommodationUnitPrice ?? 55000;
 
   const items: BudgetItem[] = [
     {
       id: "budget-bus",
       category: "교통비",
-      itemName: "전세버스 임차료 (45인승, 왕복)",
-      unitPrice: presets.busUnitPrice,
+      itemName:
+        tripDays > 1
+          ? `전세버스 임차료 (45인승, ${tripDays}일 운행)`
+          : "전세버스 임차료 (45인승, 왕복)",
+      unitPrice: presets.busUnitPrice * tripDays,
       quantity: busCount,
       unit: "대",
-      note: `총 ${form.studentCount + form.teacherCount}명 탑승 기준 (차량당 최대 40명 권장)`,
+      note:
+        tripDays > 1
+          ? `일당 ${presets.busUnitPrice.toLocaleString("ko-KR")}원 × ${tripDays}일 / 총 ${form.studentCount + form.teacherCount}명 탑승`
+          : `총 ${form.studentCount + form.teacherCount}명 탑승 기준 (차량당 최대 40명 권장)`,
       isSchoolFunded: false,
     },
     {
       id: "budget-student-ticket",
       category: "입장·체험비",
-      itemName: `${form.placeName} 학생 단체 입장료`,
+      itemName:
+        waypointCount > 0
+          ? `${form.placeName} 외 ${waypointCount}곳 학생 단체 입장료`
+          : `${form.placeName} 학생 단체 입장료`,
       unitPrice: studentFee,
       quantity: form.studentCount,
       unit: "명",
@@ -136,7 +156,59 @@ export function buildInitialBudgetItems(
     },
   ];
 
-  if (form.mealOption === "단체식당") {
+  // Overnight accommodation items
+  if (nights > 0) {
+    const accomName = form.accommodation?.name?.trim() || "지정 숙박시설";
+    items.push({
+      id: "budget-accom-student",
+      category: "숙박비",
+      itemName: `학생 숙박비 (${accomName}, ${nights}박)`,
+      unitPrice: accommodationUnitPrice * nights,
+      quantity: form.studentCount,
+      unit: "명",
+      note: `1인 1박 ${accommodationUnitPrice.toLocaleString("ko-KR")}원 × ${nights}박 기준`,
+      isSchoolFunded: false,
+    });
+    if (form.teacherCount > 0) {
+      items.push({
+        id: "budget-accom-teacher",
+        category: "숙박비",
+        itemName: `인솔교사 숙박비 (${nights}박)`,
+        unitPrice: accommodationUnitPrice * nights,
+        quantity: form.teacherCount,
+        unit: "명",
+        note: "교사 여비/학교예산 지원",
+        isSchoolFunded: true,
+      });
+    }
+  }
+
+  // Meal items (auto-scaled for multi-day trips)
+  if (tripDays > 1 && form.mealOption !== "미포함") {
+    const mealCount = tripDays === 2 ? 3 : 5; // 1박2일: 3식(1일 중/석, 2일 조/중 중 3~4식), 2박3일: 5~6식
+    items.push({
+      id: "budget-meal-student",
+      category: "식비",
+      itemName: `학생 단체 식비 (${mealCount}식 기준)`,
+      unitPrice: mealUnitPrice * mealCount,
+      quantity: form.studentCount,
+      unit: "명",
+      note: `1식 ${mealUnitPrice.toLocaleString("ko-KR")}원 × ${mealCount}식 (조·중·석식, 알레르기 대체식 사전 확인)`,
+      isSchoolFunded: false,
+    });
+    if (form.teacherCount > 0) {
+      items.push({
+        id: "budget-meal-teacher",
+        category: "식비",
+        itemName: `인솔교사 식비 (${mealCount}식)`,
+        unitPrice: mealUnitPrice * mealCount,
+        quantity: form.teacherCount,
+        unit: "명",
+        note: "교사 여비/학교예산 집행",
+        isSchoolFunded: true,
+      });
+    }
+  } else if (form.mealOption === "단체식당") {
     items.push({
       id: "budget-meal-student",
       category: "식비",
@@ -173,11 +245,15 @@ export function buildInitialBudgetItems(
   }
 
   if (form.includeInsurance) {
+    const insUnit = presets.insuranceUnitPrice * tripDays;
     items.push({
       id: "budget-insurance",
       category: "보험·안전",
-      itemName: "국내 여행자보험 가입비",
-      unitPrice: presets.insuranceUnitPrice,
+      itemName:
+        tripDays > 1
+          ? `국내 여행자보험 가입비 (${tripDays}일)`
+          : "국내 여행자보험 가입비",
+      unitPrice: insUnit,
       quantity: form.studentCount + form.teacherCount,
       unit: "명",
       note: "학생 및 인솔교사 전원 상해·배상책임 보장",
@@ -189,7 +265,7 @@ export function buildInitialBudgetItems(
     id: "budget-safety-kit",
     category: "보험·안전",
     itemName: "구급약품·생수·비상용품",
-    unitPrice: 50000,
+    unitPrice: 50000 * tripDays,
     quantity: 1,
     unit: "식",
     note: "학교 보건·안전 운영비 지원",

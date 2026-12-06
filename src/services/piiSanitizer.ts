@@ -159,6 +159,24 @@ export function checkFormPii(form: FieldTripFormInput): PiiCheckResult {
     }
   }
 
+  // Scan additional waypoints
+  if (Array.isArray(form.waypoints)) {
+    form.waypoints.forEach((wp, idx) => {
+      if (wp.placeName) {
+        violations.push(
+          ...scanTextForPii(wp.placeName, `waypoints[${idx}]`, `경유지 ${idx + 1}`)
+        );
+      }
+    });
+  }
+
+  // Scan accommodation name if overnight
+  if (form.accommodation?.name) {
+    violations.push(
+      ...scanTextForPii(form.accommodation.name, "accommodation.name", "숙소명")
+    );
+  }
+
   return {
     hasViolation: violations.length > 0,
     violations,

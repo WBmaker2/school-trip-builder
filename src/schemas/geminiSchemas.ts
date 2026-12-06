@@ -125,15 +125,16 @@ export const fieldTripPlanJsonSchema = {
       items: {
         type: "object",
         properties: {
+          day: { type: "integer", description: "Day number (1 for single-day, 1..3 for multi-day trips)" },
           timeRange: { type: "string", description: "Time range such as 08:50 ~ 09:20" },
           activity: { type: "string", description: "Activity description in Korean" },
           location: { type: "string", description: "Location or movement segment" },
           leadRole: { type: "string", description: "Responsible staff role" },
           safetyNote: { type: "string", description: "Specific safety instruction for this slot" },
         },
-        required: ["timeRange", "activity", "location", "leadRole", "safetyNote"],
+        required: ["day", "timeRange", "activity", "location", "leadRole", "safetyNote"],
       },
-      description: "6 to 9 chronological schedule rows covering departure to return.",
+      description: "Chronological schedule rows covering departure to return (6-9 rows for 1 day, 10-16 rows for multi-day).",
     },
     staffRoles: {
       type: "array",
@@ -219,6 +220,17 @@ export const fieldTripPlanJsonSchema = {
           },
           description: "Public emergency numbers only (119, 112, 1339, venue desk). Never invent personal phone numbers.",
         },
+        overnightSafety: {
+          type: "object",
+          properties: {
+            accommodationName: { type: "string" },
+            curfewTime: { type: "string" },
+            nightPatrolPlan: { type: "string" },
+            fireEvacuationNote: { type: "string" },
+          },
+          required: ["accommodationName", "curfewTime", "nightPatrolPlan", "fireEvacuationNote"],
+          description: "Include for overnight trips (1박 2일 / 2박 3일); optional for day trips.",
+        },
       },
       required: [
         "venueAddress",
@@ -296,6 +308,7 @@ export const stage3SynthesisZodSchema = z.object({
   schedule: z
     .array(
       z.object({
+        day: z.coerce.number().int().min(1).max(5).catch(1),
         timeRange: z.string(),
         activity: z.string(),
         location: z.string(),
@@ -332,6 +345,14 @@ export const stage3SynthesisZodSchema = z.object({
         { label: "화재·구조·구급", number: "119" },
         { label: "범죄·긴급신고", number: "112" },
       ]),
+    overnightSafety: z
+      .object({
+        accommodationName: z.string().default("지정 숙소"),
+        curfewTime: z.string().default("22:00 인원 점호 및 취침"),
+        nightPatrolPlan: z.string().default("인솔교사 2인 1조 교대 순찰 및 층별 비상연락망 유지"),
+        fireEvacuationNote: z.string().default("입실 직후 객실별 비상구·완강기·소화기 위치 확인 및 대피 집결지 안내"),
+      })
+      .optional(),
   }),
   parentNotice: z.object({
     headline: z.string(),

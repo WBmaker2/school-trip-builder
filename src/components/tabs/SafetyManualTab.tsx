@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Hospital,
   MapPin,
+  Moon,
   Phone,
   Search,
   Square,
@@ -293,6 +294,84 @@ export function SafetyManualTab({ plan, onChangePlan }: SafetyManualTabProps) {
           className="inline-edit-field w-full rounded-lg border border-slate-200 bg-slate-50/50 p-3 text-sm leading-relaxed text-slate-800"
         />
       </section>
+
+      {/* Overnight Safety Manual (1박 2일 / 2박 3일) */}
+      {plan.safety.overnightSafety && (
+        <section className="space-y-2.5 rounded-lg border border-indigo-200 bg-indigo-50/40 p-4">
+          <div className="flex items-center gap-2">
+            <Moon className="h-4 w-4 text-indigo-700" aria-hidden="true" />
+            <h3 className="text-[15px] font-bold text-indigo-950">
+              숙박형 야간 생활지도 및 화재 대피 매뉴얼
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+            <div>
+              <label className="block font-semibold text-indigo-900">지정 숙소명</label>
+              <input
+                type="text"
+                value={plan.safety.overnightSafety.accommodationName}
+                onChange={(e) =>
+                  updateSafety({
+                    overnightSafety: {
+                      ...plan.safety.overnightSafety!,
+                      accommodationName: e.target.value,
+                    },
+                  })
+                }
+                className="inline-edit-field mt-1 w-full rounded border border-indigo-200 bg-white px-2.5 py-1.5 text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-indigo-900">점호 및 취침 시각</label>
+              <input
+                type="text"
+                value={plan.safety.overnightSafety.curfewTime}
+                onChange={(e) =>
+                  updateSafety({
+                    overnightSafety: {
+                      ...plan.safety.overnightSafety!,
+                      curfewTime: e.target.value,
+                    },
+                  })
+                }
+                className="inline-edit-field mt-1 w-full rounded border border-indigo-200 bg-white px-2.5 py-1.5 text-slate-900"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-semibold text-indigo-900">야간 순찰 및 생활지도 계획</label>
+              <textarea
+                rows={2}
+                value={plan.safety.overnightSafety.nightPatrolPlan}
+                onChange={(e) =>
+                  updateSafety({
+                    overnightSafety: {
+                      ...plan.safety.overnightSafety!,
+                      nightPatrolPlan: e.target.value,
+                    },
+                  })
+                }
+                className="inline-edit-field mt-1 w-full rounded border border-indigo-200 bg-white px-2.5 py-1.5 leading-relaxed text-slate-800"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-semibold text-indigo-900">화재 및 비상 대피 요령</label>
+              <textarea
+                rows={2}
+                value={plan.safety.overnightSafety.fireEvacuationNote}
+                onChange={(e) =>
+                  updateSafety({
+                    overnightSafety: {
+                      ...plan.safety.overnightSafety!,
+                      fireEvacuationNote: e.target.value,
+                    },
+                  })
+                }
+                className="inline-edit-field mt-1 w-full rounded border border-indigo-200 bg-white px-2.5 py-1.5 leading-relaxed text-slate-800"
+              />
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Pre-trip checklist */}
       <section className="space-y-2.5">

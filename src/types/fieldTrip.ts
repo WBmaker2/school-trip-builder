@@ -2,9 +2,20 @@ export type SchoolLevel = "초등학교" | "중학교" | "고등학교";
 
 export type MealOption = "도시락" | "단체식당" | "미포함";
 
-export type HwpxExportMode = "plan" | "notice" | "combined";
+export type TripDuration = "당일" | "1박 2일" | "2박 3일";
 
-export type ActiveTab = "plan" | "safety" | "budget" | "notice";
+export type ApprovalLineConfig = "4step" | "3step" | "none";
+
+export type HwpxExportMode =
+  | "plan"
+  | "notice"
+  | "combined"
+  | "pre_visit"
+  | "bus_check"
+  | "settlement"
+  | "bus_roster";
+
+export type ActiveTab = "plan" | "safety" | "budget" | "notice" | "dispatch";
 
 export type PipelineStage =
   | "idle"
@@ -22,6 +33,18 @@ export interface Coordinates {
   lng: number;
 }
 
+export interface WaypointInput {
+  id: string;
+  day: number; // 1, 2, 3
+  placeName: string;
+  coords?: Coordinates;
+}
+
+export interface AccommodationInput {
+  name: string;
+  unitPricePerNight: number;
+}
+
 export interface FieldTripFormInput {
   schoolName: string;
   placeName: string;
@@ -30,9 +53,12 @@ export interface FieldTripFormInput {
   grade: string;
   studentCount: number;
   teacherCount: number;
-  tripDate: string; // YYYY-MM-DD
+  tripDate: string; // YYYY-MM-DD (departure date)
   startTime: string; // HH:mm
   endTime: string; // HH:mm
+  tripDuration?: TripDuration;
+  waypoints?: WaypointInput[];
+  accommodation?: AccommodationInput;
   coords?: Coordinates;
   busCountOverride?: number | null;
   mealOption: MealOption;
@@ -80,6 +106,7 @@ export interface Stage2VenueInfo {
 
 export interface ScheduleItem {
   id: string;
+  day?: number; // 1 for single day, 1..3 for multi-day
   timeRange: string;
   activity: string;
   location: string;
@@ -100,6 +127,13 @@ export interface LocationPoint {
   distanceOrNote: string;
 }
 
+export interface OvernightSafety {
+  accommodationName: string;
+  curfewTime: string;
+  nightPatrolPlan: string;
+  fireEvacuationNote: string;
+}
+
 export interface SafetyManual {
   venueAddress: string;
   busParking: LocationPoint[];
@@ -112,9 +146,16 @@ export interface SafetyManual {
     label: string;
     number: string;
   }[];
+  overnightSafety?: OvernightSafety;
 }
 
-export type BudgetCategory = "교통비" | "입장·체험비" | "식비" | "보험·안전" | "기타";
+export type BudgetCategory =
+  | "교통비"
+  | "입장·체험비"
+  | "식비"
+  | "숙박비"
+  | "보험·안전"
+  | "기타";
 
 export interface BudgetItem {
   id: string;
@@ -125,6 +166,9 @@ export interface BudgetItem {
   unit: string;
   note: string;
   isSchoolFunded: boolean;
+  /** Actual executed amount in KRW for post-trip settlement */
+  actualAmount?: number | null;
+  settlementNote?: string;
 }
 
 export interface BudgetSummary {
@@ -135,6 +179,35 @@ export interface BudgetSummary {
   perStudentRaw: number;
   perStudentCost: number;
   roundUpTo100: boolean;
+}
+
+export interface SettlementSummary {
+  plannedTotal: number;
+  actualTotal: number;
+  schoolPlanned: number;
+  schoolActual: number;
+  parentPlanned: number;
+  parentActual: number;
+  totalBalance: number; // plannedTotal - actualTotal
+  parentBalance: number; // parentCollectedTotal - parentActual
+  perStudentCollected: number;
+  perStudentActual: number;
+  perStudentRefund: number; // positive => refund to parents, negative => additional collection
+  parentCollectedTotal: number;
+}
+
+export interface BusAssignment {
+  busNumber: number;
+  classLabels: string;
+  studentCount: number;
+  teacherCount: number;
+  leadTeacherRole: string;
+  checkpoints: {
+    departure: boolean;
+    arrival: boolean;
+    lunch: boolean;
+    returnTrip: boolean;
+  };
 }
 
 export interface ParentNotice {
@@ -163,11 +236,16 @@ export interface FieldTripPlan {
   updatedAt: string;
   modelUsed: string;
   thinkingLevel: "medium" | "high";
+  approvalLine?: ApprovalLineConfig;
+  autoSyncNoticeBudget?: boolean;
   meta: {
     schoolName: string;
     placeName: string;
+    waypoints?: WaypointInput[];
     departureRegion: string;
     tripDate: string;
+    tripDuration?: TripDuration;
+    tripDays?: number;
     startTime: string;
     endTime: string;
     schoolLevel: SchoolLevel;
@@ -177,6 +255,7 @@ export interface FieldTripPlan {
     mealOption: MealOption;
     includeInsurance: boolean;
     busCount: number;
+    accommodationName?: string;
   };
   venueSummary: {
     operatingHours: string;
@@ -194,6 +273,7 @@ export interface FieldTripPlan {
   budgetItems: BudgetItem[];
   roundUpTo100: boolean;
   parentNotice: ParentNotice;
+  busAssignments?: BusAssignment[];
   citations: {
     maps: PlaceCitation[];
     search: UrlCitation[];
@@ -222,6 +302,7 @@ export interface UnitPricePresets {
   busUnitPrice: number;
   mealUnitPrice: number;
   insuranceUnitPrice: number;
+  accommodationUnitPrice?: number;
 }
 
 export interface StageProgress {
@@ -232,4 +313,10 @@ export interface StageProgress {
   stage3Status: "idle" | "running" | "done" | "error";
   stage3Ms?: number;
   usedSequentialFallback?: boolean;
+}
+
+export function getTripDays(duration?: TripDuration): number {
+  if (duration === "1박 2일") return 2;
+  if (duration === "2박 3일") return 3;
+  return 1;
 }

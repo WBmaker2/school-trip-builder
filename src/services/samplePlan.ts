@@ -1,5 +1,6 @@
 import type { FieldTripFormInput, FieldTripPlan } from "../types/fieldTrip";
 import { buildInitialBudgetItems } from "./budgetCalculator";
+import { generateDefaultBusAssignments } from "./busAssignment";
 import { GEMINI_MODEL } from "./geminiClient";
 
 export const DEFAULT_FORM_INPUT: FieldTripFormInput = {
@@ -13,6 +14,9 @@ export const DEFAULT_FORM_INPUT: FieldTripFormInput = {
   tripDate: "2026-10-15",
   startTime: "08:50",
   endTime: "15:30",
+  tripDuration: "당일",
+  waypoints: [],
+  accommodation: undefined,
   coords: undefined,
   busCountOverride: null,
   mealOption: "도시락",
@@ -39,11 +43,16 @@ export function createSampleFieldTripPlan(): FieldTripPlan {
     updatedAt: now,
     modelUsed: `${GEMINI_MODEL} (샘플 미리보기)`,
     thinkingLevel: "medium",
+    approvalLine: "4step",
+    autoSyncNoticeBudget: true,
     meta: {
       schoolName: form.schoolName,
       placeName: form.placeName,
+      waypoints: [],
       departureRegion: form.departureRegion,
       tripDate: form.tripDate,
+      tripDuration: "당일",
+      tripDays: 1,
       startTime: form.startTime,
       endTime: form.endTime,
       schoolLevel: form.schoolLevel,
@@ -245,6 +254,12 @@ export function createSampleFieldTripPlan(): FieldTripPlan {
     },
     budgetItems,
     roundUpTo100: true,
+    busAssignments: generateDefaultBusAssignments(
+      form.studentCount,
+      form.teacherCount,
+      4,
+      form.grade
+    ),
     parentNotice: {
       headline: "2026학년도 5학년 현장체험학습 실시 안내 및 참가 동의서",
       greeting:

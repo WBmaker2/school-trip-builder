@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Bus,
   Calculator,
   CheckCircle2,
+  Compass,
   FileText,
   KeyRound,
   Mail,
@@ -14,10 +16,17 @@ import { HeaderBar } from "./components/HeaderBar";
 import { InputPanel } from "./components/InputPanel";
 import { SavedPlansDrawer } from "./components/SavedPlansDrawer";
 import { BudgetTableTab } from "./components/tabs/BudgetTableTab";
+import { DispatchCheckTab } from "./components/tabs/DispatchCheckTab";
 import { ParentNoticeTab } from "./components/tabs/ParentNoticeTab";
 import { PlanDocumentTab } from "./components/tabs/PlanDocumentTab";
 import { SafetyManualTab } from "./components/tabs/SafetyManualTab";
+import { VENUE_PRESETS, type VenuePreset } from "./data/venuePresets";
 import { useFieldTripGenerator } from "./hooks/useFieldTripGenerator";
+import { usePlanHistory } from "./hooks/usePlanHistory";
+import {
+  downloadPlanJsonFile,
+  parsePlanBundle,
+} from "./services/planSerializer";
 import {
   createSampleFieldTripPlan,
   DEFAULT_FORM_INPUT,
@@ -25,8 +34,8 @@ import {
 import { storageManager } from "./services/storageManager";
 import type {
   ActiveTab,
+  ApprovalLineConfig,
   FieldTripFormInput,
-  FieldTripPlan,
   RequerySection,
   SavedPlanSnapshot,
   UnitPricePresets,
@@ -38,10 +47,11 @@ const WORKSPACE_TABS: Array<{
   shortLabel: string;
   icon: typeof FileText;
 }> = [
-  { id: "plan", label: "1. 기본계획서 (기안문)", shortLabel: "기본계획서", icon: FileText },
-  { id: "safety", label: "2. 코스·안전 매뉴얼", shortLabel: "안전 매뉴얼", icon: ShieldCheck },
-  { id: "budget", label: "3. 실시간 예산 산출표", shortLabel: "예산 산출표", icon: Calculator },
-  { id: "notice", label: "4. 가정통신문 & 알림장", shortLabel: "가정통신문", icon: Mail },
+  { id: "plan", label: "1. 기본계획서", shortLabel: "기본계획서", icon: FileText },
+  { id: "safety", label: "2. 안전 매뉴얼", shortLabel: "안전 매뉴얼", icon: ShieldCheck },
+  { id: "budget", label: "3. 예산·정산표", shortLabel: "예산·정산", icon: Calculator },
+  { id: "notice", label: "4. 가정통신문", shortLabel: "가정통신문", icon: Mail },
+  { id: "dispatch", label: "5. 배차·현장체크", shortLabel: "배차·체크", icon: Bus },
 ];
 
 export default function App() {
@@ -55,9 +65,24 @@ export default function App() {
   const [form, setForm] = useState<FieldTripFormInput>(
     () => storageManager.getLastForm() ?? DEFAULT_FORM_INPUT
   );
-  const [activePlan, setActivePlan] = useState<FieldTripPlan | null>(() => {
-    const existing = storageManager.getSavedPlans();
-    return existing.length > 0 ? existing[0].plan : null;
+
+  const handleAutoSaved = useCallback((snapshots: SavedPlanSnapshot[]) => {
+    setSavedPlans(snapshots);
+  }, []);
+
+  const {
+    plan: activePlan,
+    canUndo,
+    canRedo,
+    lastSavedAt,
+    replacePlan,
+    updatePlan,
+    undo,
+    redo,
+  } = usePlanHistory({
+    initialPlan: savedPlans.length > 0 ? savedPlans[0].plan : null,
+    form,
+    onAutoSaved: handleAutoSaved,
   });
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("plan");
@@ -70,6 +95,7 @@ export default function App() {
     safety: null,
     budget: null,
     notice: null,
+    dispatch: null,
   });
 
   const {
@@ -100,6 +126,14 @@ export default function App() {
     });
   }, []);
 
+  const handleApplyPreset = useCallback(
+    (preset: VenuePreset) => {
+      handleChangeForm(preset.formPatch);
+      showToast(`"${preset.title}"(${preset.tag}) 추천 코스 조건을 입력란에 반영했습니다.`);
+    },
+    [handleChangeForm, showToast]
+  );
+
   const handleSaveApiKey = useCallback(
     (nextKey: string) => {
       storageManager.setApiKey(nextKey);
@@ -118,30 +152,34 @@ export default function App() {
     setPresets(nextPresets);
   }, []);
 
-  const handleUpdatePlan = useCallback(
-    (updater: (prev: FieldTripPlan) => FieldTripPlan) => {
-      setActivePlan((prev) => (prev ? updater(prev) : prev));
+  const handleChangeApprovalLine = useCallback(
+    (mode: ApprovalLineConfig) => {
+      updatePlan((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        approvalLine: mode,
+      }));
     },
-    []
+    [updatePlan]
   );
 
   const handleGenerate = useCallback(async () => {
     const generated = await generatePlan(apiKey, form, presets);
     if (generated) {
-      setActivePlan(generated);
+      replacePlan(generated);
       const updatedSnapshots = storageManager.savePlanSnapshot(generated, form);
       setSavedPlans(updatedSnapshots);
       setActiveTab("plan");
       showToast("3단계 조사가 완료되어 기안서와 로컬 스냅샷이 저장되었습니다.");
     }
-  }, [apiKey, form, generatePlan, presets, showToast]);
+  }, [apiKey, form, generatePlan, presets, replacePlan, showToast]);
 
   const handleRequerySection = useCallback(
     async (section: RequerySection) => {
       if (!activePlan) return;
       const updated = await requerySection(apiKey, form, activePlan, section, presets);
       if (updated) {
-        setActivePlan(updated);
+        replacePlan(updated);
         const updatedSnapshots = storageManager.savePlanSnapshot(updated, form);
         setSavedPlans(updatedSnapshots);
         const label =
@@ -153,18 +191,18 @@ export default function App() {
         showToast(`${label} 재조회가 완료되었습니다.`);
       }
     },
-    [activePlan, apiKey, form, presets, requerySection, showToast]
+    [activePlan, apiKey, form, presets, replacePlan, requerySection, showToast]
   );
 
   const handleLoadSample = useCallback(() => {
     const sample = createSampleFieldTripPlan();
     setForm(DEFAULT_FORM_INPUT);
     storageManager.setLastForm(DEFAULT_FORM_INPUT);
-    setActivePlan(sample);
+    replacePlan(sample);
     setActiveTab("plan");
     clearError();
-    showToast("국립과천과학관 초5 샘플 기안서를 불러왔습니다. 자유롭게 편집·다운로드해 보세요.");
-  }, [clearError, showToast]);
+    showToast("국립과천과학관 초5 샘플 기안서를 불러왔습니다. 5개 탭과 .hwpx 7종을 체험해 보세요.");
+  }, [clearError, replacePlan, showToast]);
 
   const handleSaveCurrentSnapshot = useCallback(() => {
     if (!activePlan) return;
@@ -173,15 +211,43 @@ export default function App() {
     showToast("현재 계획서를 로컬 스냅샷에 저장했습니다.");
   }, [activePlan, form, showToast]);
 
+  const handleExportJson = useCallback(() => {
+    if (!activePlan) return;
+    const filename = downloadPlanJsonFile(activePlan, form);
+    showToast(`동학년 공유용 JSON 파일(${filename})을 내려받았습니다.`);
+  }, [activePlan, form, showToast]);
+
+  const handleImportJsonFile = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const { form: importedForm, plan: importedPlan } = parsePlanBundle(text);
+        setForm(importedForm);
+        storageManager.setLastForm(importedForm);
+        replacePlan(importedPlan);
+        const updated = storageManager.savePlanSnapshot(importedPlan, importedForm);
+        setSavedPlans(updated);
+        setActiveTab("plan");
+        setDrawerOpen(false);
+        showToast(`"${importedPlan.document.title}" JSON 파일을 안전하게 불러왔습니다.`);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : "JSON 파일을 불러오지 못했습니다."
+        );
+      }
+    },
+    [replacePlan, showToast]
+  );
+
   const handleLoadSnapshot = useCallback(
     (snapshot: SavedPlanSnapshot) => {
-      setActivePlan(snapshot.plan);
+      replacePlan(snapshot.plan);
       setForm(snapshot.form);
       storageManager.setLastForm(snapshot.form);
       setActiveTab("plan");
       showToast(`"${snapshot.title}" 스냅샷을 불러왔습니다.`);
     },
-    [showToast]
+    [replacePlan, showToast]
   );
 
   const handleDuplicateSnapshot = useCallback(
@@ -227,7 +293,7 @@ export default function App() {
         onOpenSavedDrawer={() => setDrawerOpen(true)}
       />
 
-      {/* Main Split Workspace: Left 35% Input/Control + Right 65% 4-Tab Document Editor */}
+      {/* Main Split Workspace: Left 35% Input/Control + Right 65% 5-Tab Document Editor */}
       <main className="mx-auto grid w-full max-w-[1600px] flex-1 grid-cols-1 gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(340px,35%)_1fr] lg:items-start">
         <InputPanel
           form={form}
@@ -239,6 +305,7 @@ export default function App() {
           onChangeForm={handleChangeForm}
           onGenerate={handleGenerate}
           onLoadSample={handleLoadSample}
+          onApplyPreset={handleApplyPreset}
           onOpenApiKeyModal={() => setApiModalOpen(true)}
           onDismissError={clearError}
         />
@@ -254,11 +321,17 @@ export default function App() {
                 plan={activePlan}
                 hasApiKey={Boolean(apiKey)}
                 isBusy={isBusy}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                lastSavedAt={lastSavedAt}
+                onUndo={undo}
+                onRedo={redo}
+                onChangeApprovalLine={handleChangeApprovalLine}
                 onRequerySection={handleRequerySection}
                 onToast={showToast}
               />
 
-              {/* Accessible 4-Tab bar */}
+              {/* Accessible 5-Tab bar */}
               <div className="no-print border-b border-slate-200 bg-white px-3 sm:px-5">
                 <div
                   role="tablist"
@@ -281,7 +354,7 @@ export default function App() {
                         tabIndex={isSelected ? 0 : -1}
                         onClick={() => setActiveTab(tab.id)}
                         onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                        className={`workspace-tab inline-flex shrink-0 items-center gap-1.5 px-3.5 py-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#1D4ED8] ${
+                        className={`workspace-tab inline-flex shrink-0 items-center gap-1.5 px-3 py-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#1D4ED8] ${
                           isSelected
                             ? "text-[#1E3A8A]"
                             : "text-slate-500 hover:text-slate-800"
@@ -305,25 +378,33 @@ export default function App() {
                 {activeTab === "plan" && (
                   <PlanDocumentTab
                     plan={activePlan}
-                    onChangePlan={handleUpdatePlan}
+                    onChangePlan={updatePlan}
                   />
                 )}
                 {activeTab === "safety" && (
                   <SafetyManualTab
                     plan={activePlan}
-                    onChangePlan={handleUpdatePlan}
+                    onChangePlan={updatePlan}
                   />
                 )}
                 {activeTab === "budget" && (
                   <BudgetTableTab
                     plan={activePlan}
-                    onChangePlan={handleUpdatePlan}
+                    onChangePlan={updatePlan}
+                    onToast={showToast}
                   />
                 )}
                 {activeTab === "notice" && (
                   <ParentNoticeTab
                     plan={activePlan}
-                    onChangePlan={handleUpdatePlan}
+                    onChangePlan={updatePlan}
+                    onToast={showToast}
+                  />
+                )}
+                {activeTab === "dispatch" && (
+                  <DispatchCheckTab
+                    plan={activePlan}
+                    onChangePlan={updatePlan}
                     onToast={showToast}
                   />
                 )}
@@ -331,17 +412,17 @@ export default function App() {
             </>
           ) : (
             /* Empty / First-run State */
-            <div className="flex min-h-[540px] flex-col items-center justify-center p-8 text-center">
+            <div className="flex min-h-[560px] flex-col items-center justify-center p-7 text-center">
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-[#1E3A8A]">
                 <FileText className="h-7 w-7" aria-hidden="true" />
               </div>
               <h2 className="mt-4 text-lg font-bold text-slate-900">
-                체험학습 조건을 입력하고 공문 기안서를 바로 생성하세요
+                기안 결재부터 사전답사·현장점검·정산까지 한 번에 준비하세요
               </h2>
-              <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-600">
-                좌측에서 장소·학년·인원·일정을 입력하면 Google Maps로 대형버스 주차장과
-                최단거리 응급실을 찾고, Google Search로 최신 입장료·휴무일을 확인해
-                한컴 한글(<code className="font-mono">.hwpx</code>) 기안서까지 한 번에 완성합니다.
+              <p className="mt-2 max-w-lg text-xs leading-relaxed text-slate-600">
+                당일 소풍부터 다중 경유지·1박 2일·2박 3일 수학여행까지, Google Maps와
+                Google Search 실측 근거로 공문 기안서·사전답사 보고서·차량 안전점검표·정산서·가정통신문(
+                <code className="font-mono">.hwpx</code>)을 즉시 생성합니다.
               </p>
 
               <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
@@ -365,26 +446,38 @@ export default function App() {
                 </button>
               </div>
 
-              <dl className="mt-9 grid w-full max-w-xl grid-cols-1 gap-3 text-left sm:grid-cols-3">
-                <div className="rounded-lg border border-slate-200 bg-white p-3.5">
-                  <dt className="text-xs font-bold text-slate-900">Maps · Search 근거</dt>
-                  <dd className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                    버스 주차·응급실·단체 입장료·휴무일을 실시간 조사하고 원문 출처 링크를 함께 표기합니다.
-                  </dd>
+              {/* Popular Presets Showcase */}
+              <div className="mt-8 w-full max-w-2xl text-left">
+                <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                  <Compass className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+                  <span>빠른 시작 추천 코스 (클릭 시 조건 자동 입력)</span>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-3.5">
-                  <dt className="text-xs font-bold text-slate-900">오차 없는 예산 산출</dt>
-                  <dd className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                    전세버스 권장 대수, 학교지원금 차감, 1인당 수익자부담경비를 수식으로 즉시 계산합니다.
-                  </dd>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  {[VENUE_PRESETS[0], VENUE_PRESETS[3], VENUE_PRESETS[7]].map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleApplyPreset(preset)}
+                      className="rounded-lg border border-slate-200 bg-white p-3 text-left transition-colors hover:border-[#1D4ED8] hover:bg-blue-50/40"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold text-[#1E3A8A]">
+                          {preset.schoolLevel}
+                        </span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                          {preset.tag}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs font-bold text-slate-900">
+                        {preset.title}
+                      </p>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
+                        {preset.subtitle}
+                      </p>
+                    </button>
+                  ))}
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-white p-3.5">
-                  <dt className="text-xs font-bold text-slate-900">한글(.hwpx) 직접 출력</dt>
-                  <dd className="mt-1 text-[11px] leading-relaxed text-slate-500">
-                    서버 없이 브라우저에서 기안서·안전표·예산표·가정통신문을 표준 .hwpx 파일로 생성합니다.
-                  </dd>
-                </div>
-              </dl>
+              </div>
             </div>
           )}
         </section>
@@ -407,6 +500,8 @@ export default function App() {
         hasActivePlan={Boolean(activePlan)}
         onClose={() => setDrawerOpen(false)}
         onSaveCurrent={handleSaveCurrentSnapshot}
+        onExportJson={handleExportJson}
+        onImportJsonFile={handleImportJsonFile}
         onLoadSnapshot={handleLoadSnapshot}
         onDuplicateSnapshot={handleDuplicateSnapshot}
         onDeleteSnapshot={handleDeleteSnapshot}

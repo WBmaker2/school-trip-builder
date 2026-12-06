@@ -1,9 +1,15 @@
 import { useCallback, useMemo } from "react";
 import {
   calculateBudgetSummary,
+  calculateItemSubtotal,
   exportBudgetToCsv,
 } from "../services/budgetCalculator";
 import { sanitizeFilenameSegment } from "../services/hwpx/xmlEscape";
+import { syncParentNoticeBudget } from "../services/noticeBudgetSync";
+import {
+  calculateSettlementSummary,
+  exportSettlementToCsv,
+} from "../services/settlementCalculator";
 import type { BudgetCategory, BudgetItem, FieldTripPlan } from "../types/fieldTrip";
 
 export function useBudgetEditor(
@@ -20,15 +26,27 @@ export function useBudgetEditor(
     );
   }, [plan]);
 
+  const settlementSummary = useMemo(() => {
+    if (!plan) return null;
+    return calculateSettlementSummary(
+      plan.budgetItems,
+      plan.meta.studentCount,
+      plan.meta.teacherCount,
+      plan.roundUpTo100
+    );
+  }, [plan]);
+
   const updateItem = useCallback(
     (id: string, patch: Partial<BudgetItem>) => {
-      onChangePlan((prev) => ({
-        ...prev,
-        updatedAt: new Date().toISOString(),
-        budgetItems: prev.budgetItems.map((item) =>
-          item.id === id ? { ...item, ...patch } : item
-        ),
-      }));
+      onChangePlan((prev) =>
+        syncParentNoticeBudget({
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          budgetItems: prev.budgetItems.map((item) =>
+            item.id === id ? { ...item, ...patch } : item
+          ),
+        })
+      );
     },
     [onChangePlan]
   );
@@ -45,31 +63,48 @@ export function useBudgetEditor(
         note: "",
         isSchoolFunded: false,
       };
-      onChangePlan((prev) => ({
-        ...prev,
-        updatedAt: new Date().toISOString(),
-        budgetItems: [...prev.budgetItems, newItem],
-      }));
+      onChangePlan((prev) =>
+        syncParentNoticeBudget({
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          budgetItems: [...prev.budgetItems, newItem],
+        })
+      );
     },
     [onChangePlan]
   );
 
   const removeItem = useCallback(
     (id: string) => {
-      onChangePlan((prev) => ({
-        ...prev,
-        updatedAt: new Date().toISOString(),
-        budgetItems: prev.budgetItems.filter((item) => item.id !== id),
-      }));
+      onChangePlan((prev) =>
+        syncParentNoticeBudget({
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          budgetItems: prev.budgetItems.filter((item) => item.id !== id),
+        })
+      );
     },
     [onChangePlan]
   );
 
   const toggleRoundUpTo100 = useCallback(() => {
+    onChangePlan((prev) =>
+      syncParentNoticeBudget({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        roundUpTo100: !prev.roundUpTo100,
+      })
+    );
+  }, [onChangePlan]);
+
+  const copyPlannedToActual = useCallback(() => {
     onChangePlan((prev) => ({
       ...prev,
       updatedAt: new Date().toISOString(),
-      roundUpTo100: !prev.roundUpTo100,
+      budgetItems: prev.budgetItems.map((item) => ({
+        ...item,
+        actualAmount: calculateItemSubtotal(item),
+      })),
     }));
   }, [onChangePlan]);
 
@@ -93,12 +128,34 @@ export function useBudgetEditor(
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [plan, summary]);
 
+  const downloadSettlementCsv = useCallback(() => {
+    if (!plan || !settlementSummary) return;
+    const csv = exportSettlementToCsv(plan.budgetItems, settlementSummary, {
+      placeName: plan.meta.placeName,
+      tripDate: plan.meta.tripDate,
+      studentCount: plan.meta.studentCount,
+    });
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const filename = `현장체험학습_정산내역_${sanitizeFilenameSegment(plan.meta.placeName)}.csv`;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [plan, settlementSummary]);
+
   return {
     summary,
+    settlementSummary,
     updateItem,
     addItem,
     removeItem,
     toggleRoundUpTo100,
+    copyPlannedToActual,
     downloadCsv,
+    downloadSettlementCsv,
   };
 }

@@ -4,14 +4,15 @@ import {
   stage2VenueInfoZodSchema,
   stage3SynthesisZodSchema,
 } from "../schemas/geminiSchemas";
-import type {
-  FieldTripFormInput,
-  FieldTripPlan,
-  RequerySection,
-  Stage1MapsResult,
-  Stage2VenueInfo,
-  StageProgress,
-  UnitPricePresets,
+import {
+  getTripDays,
+  type FieldTripFormInput,
+  type FieldTripPlan,
+  type RequerySection,
+  type Stage1MapsResult,
+  type Stage2VenueInfo,
+  type StageProgress,
+  type UnitPricePresets,
 } from "../types/fieldTrip";
 import {
   buildInitialBudgetItems,
@@ -19,6 +20,7 @@ import {
   calculateRecommendedBuses,
   formatKrw,
 } from "./budgetCalculator";
+import { generateDefaultBusAssignments } from "./busAssignment";
 import {
   callGeminiInteraction,
   extractTextFromInteraction,
@@ -30,16 +32,38 @@ import {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function getActiveWaypoints(form: FieldTripFormInput) {
+  return (form.waypoints ?? []).filter((w) => w.placeName.trim().length > 0);
+}
+
 function buildStage1Prompt(form: FieldTripFormInput): string {
   const totalPeople = form.studentCount + form.teacherCount;
   const busCount =
     form.busCountOverride && form.busCountOverride > 0
       ? form.busCountOverride
       : calculateRecommendedBuses(form.studentCount, form.teacherCount);
+  const tripDays = getTripDays(form.tripDuration);
+  const waypoints = getActiveWaypoints(form);
 
-  return `Provide factual location and safety logistics in South Korea for a school field trip to "${form.placeName}" (departing from "${form.departureRegion}") for ${totalPeople} people (${form.studentCount} students and ${form.teacherCount} teachers, traveling by ${busCount} large 45-seat charter buses).
+  const stopsList =
+    waypoints.length > 0
+      ? `Primary destination: "${form.placeName}" (Day 1)\nAdditional waypoints:\n${waypoints
+          .map((w, i) => `- Stop ${i + 2} (Day ${w.day}): "${w.placeName}"`)
+          .join("\n")}`
+      : `Destination: "${form.placeName}"`;
+
+  const overnightLine =
+    tripDays > 1
+      ? `\nOvernight trip (${tripDays} days / ${tripDays - 1} nights). Accommodation: "${
+          form.accommodation?.name?.trim() || "Major school-group resort/hotel near destination"
+        }". Include nearby 24-hour emergency hospital from both the venues and the accommodation.`
+      : "";
+
+  return `Provide factual location and safety logistics in South Korea for a school field trip departing from "${form.departureRegion}" for ${totalPeople} people (${form.studentCount} students and ${form.teacherCount} teachers, traveling by ${busCount} large 45-seat charter buses).
+${stopsList}${overnightLine}
+
 Include concrete, verified Google Maps place names and details for:
-1) Exact street address and area overview of "${form.placeName}"
+1) Exact street address and area overview of the destination(s)
 2) Large charter bus parking lots and safe student drop-off/pick-up zones nearby
 3) Group-friendly restaurants or cafeterias suitable for student groups nearby
 4) Nearest emergency room / general hospital (종합병원 응급실) with approximate distance and driving time
@@ -47,14 +71,21 @@ Include concrete, verified Google Maps place names and details for:
 }
 
 function buildStage2Prompt(form: FieldTripFormInput): string {
-  return `"${form.placeName}" (${form.tripDate} 방문 예정) 학교 단체 현장체험학습 기준 최신 공식 운영 정보를 검색해 JSON으로 정리해줘.
+  const waypoints = getActiveWaypoints(form);
+  const tripDays = getTripDays(form.tripDuration);
+  const allPlacesText =
+    waypoints.length > 0
+      ? `${form.placeName} 및 추가 경유지(${waypoints.map((w) => `${w.day}일차 ${w.placeName}`).join(", ")})`
+      : form.placeName;
+
+  return `"${allPlacesText}" (${form.tripDate} 출발, ${form.tripDuration ?? "당일"} ${tripDays}일 일정) 학교 단체 현장체험학습 기준 최신 공식 운영 정보를 검색해 JSON으로 정리해줘.
 반드시 확인할 항목:
-- 학생(${form.schoolLevel} ${form.grade}, ${form.studentCount}명) 단체 입장료(1인 원화 정수, 무료면 0) 및 단체 할인 조건
+- 학생(${form.schoolLevel} ${form.grade}, ${form.studentCount}명) 전체 코스 합산 단체 입장료(1인 원화 정수, 무료면 0) 및 장소별 할인 조건 요약
 - 인솔교사(${form.teacherCount}명) 무료 입장 여부 및 교사 입장료(원화 정수)
 - 공식 운영시간 및 정기 휴무일(${form.tripDate} 요일 휴관 여부 주의)
 - 학교 단체 사전 예약 방법과 공식 홈페이지/예약 URL
 - 우천 시 실내 관람 가능 여부 및 우천 대책 메모
-- 인근 학생 단체 중식 예상 1인 단가(원화 정수, 예: 10000)`;
+- 인근 학생 단체 1식 예상 단가(원화 정수, 예: 10000)`;
 }
 
 function buildStage3Prompt(
@@ -70,6 +101,21 @@ function buildStage3Prompt(
 
   const schoolLabel = form.schoolName.trim() || "○○학교";
   const year = form.tripDate ? form.tripDate.slice(0, 4) : String(new Date().getFullYear());
+  const tripDuration = form.tripDuration ?? "당일";
+  const tripDays = getTripDays(tripDuration);
+  const waypoints = getActiveWaypoints(form);
+
+  const waypointDescription =
+    waypoints.length > 0
+      ? `${form.placeName} (1일차 대표) + 경유지: ${waypoints
+          .map((w) => `${w.day}일차 ${w.placeName}`)
+          .join(", ")}`
+      : form.placeName;
+
+  const overnightInstructions =
+    tripDays > 1
+      ? `6. 숙박형(${tripDuration}) 일정이므로 1일차~${tripDays}일차까지 각 일차별로 4~6개 행(day: 1..${tripDays})을 작성하고, safety.overnightSafety(숙소명, 점호·취침 시각, 야간 순찰 계획, 화재·비상 대피 요령)를 반드시 구체적으로 작성하세요.`
+      : `6. 당일 일정이므로 schedule의 모든 행은 day: 1로 설정하고 6~8개 행으로 작성하세요.`;
 
   return `당신은 대한민국 초·중·고등학교 현장체험학습 업무를 지원하는 베테랑 교무행정 전문가입니다.
 아래 [입력 조건], [Stage 1 Google Maps 실측 조사 결과], [Stage 2 최신 공식 요금·운영 검색 결과]만을 근거로 삼아 학교 내부 결재용 공문 표준 현장체험학습 기본계획서, 안전 매뉴얼, 학부모 가정통신문 JSON을 작성해 주세요.
@@ -78,13 +124,15 @@ function buildStage3Prompt(
 1. 반드시 대한민국 학교 공문서 개조식 스타일(명사형 종결, 간결·명확한 행정 문체)을 따르세요.
 2. Stage 1과 Stage 2에서 확인된 주소, 주차장, 식당, 응급실, 휴무일, 예약 정보를 정확히 한국어로 번역·정리하고, 확인되지 않은 사실이나 개인 전화번호는 절대 지어내지 마세요.
 3. 예산 합계 계산은 앱이 결정론적으로 처리하므로, 가정통신문 요약의 예상 경비는 안내된 추정치(${estimatedPerStudentText})를 참고해 "예상 경비(추후 최종 확정)"로 안내하세요.
-4. 일정표는 출발 시간(${form.startTime})부터 귀교 시간(${form.endTime})까지 이동·안전교육·관람·중식·인원점검·귀교 흐름이 자연스럽게 이어지도록 6~8개 행으로 작성하세요.
+4. 일정표는 출발 시간(${form.startTime})부터 귀교 시간(${form.endTime})까지 이동·안전교육·관람·식사·인원점검·귀교 흐름이 자연스럽게 이어지도록 작성하세요.
 5. ${form.deepSafetyReview ? "정밀 안전검토 모드입니다. 차량 승하차 동선, 미아 방지, 식품안전(알레르기), 응급 이송 절차, 우천/미세먼지 대책을 특히 구체적으로 작성하세요." : "현장 실무에 바로 쓸 수 있도록 핵심 안전 수칙을 명확히 정리하세요."}
+${overnightInstructions}
 
 [입력 조건]
 - 학교명: ${schoolLabel}
-- 학년도/날짜: ${year}학년도 / ${form.tripDate} (${form.startTime} ~ ${form.endTime})
-- 체험학습 장소: ${form.placeName}
+- 학년도/일정: ${year}학년도 / ${form.tripDate} 출발 [${tripDuration}] (${form.startTime} ~ ${form.endTime})
+- 체험학습 코스: ${waypointDescription}
+- 숙소(숙박형인 경우): ${tripDays > 1 ? form.accommodation?.name?.trim() || "지정 숙박시설" : "해당 없음(당일)"}
 - 출발 지역: ${form.departureRegion}
 - 대상: ${form.schoolLevel} ${form.grade} 학생 ${form.studentCount}명, 인솔교사 ${form.teacherCount}명 (총 ${form.studentCount + form.teacherCount}명)
 - 전세버스: ${busCount}대 (45인승 기준)
@@ -158,7 +206,6 @@ export async function runStage2Search(
       thinking_level: "minimal",
     });
   } catch (err) {
-    // Graceful fallback if tool + response_format returns 400
     if (err instanceof GeminiApiError && err.code === "BAD_REQUEST") {
       interaction = await callGeminiInteraction(apiKey, {
         input: `${prompt}\n\n반드시 다른 설명 없이 아래 키를 가진 순수 JSON 객체 하나만 출력해줘: officialName, studentGroupFee(숫자), studentFeeNote, teacherFreeAdmission(불리언), teacherFee(숫자), operatingHours, closedDays, reservationMethod, reservationUrl, indoorAvailableOnRain(불리언), rainyDayNote, estimatedMealUnitPrice(숫자).`,
@@ -221,18 +268,42 @@ export async function runStage3Synthesis(
       ? form.busCountOverride
       : calculateRecommendedBuses(form.studentCount, form.teacherCount);
 
+  const tripDuration = form.tripDuration ?? "당일";
+  const tripDays = getTripDays(tripDuration);
+  const waypoints = getActiveWaypoints(form);
   const now = new Date().toISOString();
+
+  const safetyWithOvernight =
+    tripDays > 1 && !validated.safety.overnightSafety
+      ? {
+          ...validated.safety,
+          overnightSafety: {
+            accommodationName: form.accommodation?.name?.trim() || "지정 숙박시설",
+            curfewTime: "22:00 호실별 인원 점호 및 취침",
+            nightPatrolPlan:
+              "층별 인솔교사 2인 1조 교대 순찰(22:00~익일 06:30), 복도 비상연락망 및 당직실 운영",
+            fireEvacuationNote:
+              "입실 직후 객실별 비상구·완강기·소화기 위치 확인, 화재 경보 시 엘리베이터 사용 금지 및 야외 집결지 대피",
+          },
+        }
+      : validated.safety;
+
   const plan: FieldTripPlan = {
     id: `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     createdAt: now,
     updatedAt: now,
     modelUsed: GEMINI_MODEL,
     thinkingLevel: form.deepSafetyReview ? "high" : "medium",
+    approvalLine: "4step",
+    autoSyncNoticeBudget: true,
     meta: {
       schoolName: form.schoolName.trim(),
       placeName: stage2.officialName || form.placeName,
+      waypoints,
       departureRegion: form.departureRegion.trim(),
       tripDate: form.tripDate,
+      tripDuration,
+      tripDays,
       startTime: form.startTime,
       endTime: form.endTime,
       schoolLevel: form.schoolLevel,
@@ -242,6 +313,8 @@ export async function runStage3Synthesis(
       mealOption: form.mealOption,
       includeInsurance: form.includeInsurance,
       busCount,
+      accommodationName:
+        tripDays > 1 ? form.accommodation?.name?.trim() || undefined : undefined,
     },
     venueSummary: {
       operatingHours: stage2.operatingHours,
@@ -255,16 +328,23 @@ export async function runStage3Synthesis(
     document: validated.document,
     schedule: validated.schedule.map((item, idx) => ({
       ...item,
+      day: item.day ?? 1,
       id: `sch-${idx + 1}`,
     })),
     staffRoles: validated.staffRoles.map((role, idx) => ({
       ...role,
       id: `role-${idx + 1}`,
     })),
-    safety: validated.safety,
+    safety: safetyWithOvernight,
     budgetItems: initialBudgetItems,
     roundUpTo100: true,
     parentNotice: validated.parentNotice,
+    busAssignments: generateDefaultBusAssignments(
+      form.studentCount,
+      form.teacherCount,
+      busCount,
+      form.grade.trim()
+    ),
     citations: {
       maps: stage1.placeCitations,
       search: stage2.urlCitations,
@@ -335,7 +415,6 @@ export async function runFullFieldTripPipeline(
 
   onProgress(progress);
 
-  // Sequential fallback if 429 occurred during parallel execution
   if (hitRateLimit) {
     if (!stage1) {
       await wait(1400);
@@ -461,13 +540,15 @@ export async function reRunPlanSection(
     stage3Ms: durationMs,
   });
 
-  // Preserve the existing plan ID and user-customized budget when only re-running Maps or Document
   return {
     ...regenerated,
     id: currentPlan.id,
     createdAt: currentPlan.createdAt,
+    approvalLine: currentPlan.approvalLine ?? "4step",
+    autoSyncNoticeBudget: currentPlan.autoSyncNoticeBudget ?? true,
     budgetItems:
       section === "search" ? regenerated.budgetItems : currentPlan.budgetItems,
     roundUpTo100: currentPlan.roundUpTo100,
+    busAssignments: currentPlan.busAssignments ?? regenerated.busAssignments,
   };
 }

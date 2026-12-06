@@ -1,3 +1,4 @@
+import type { ApprovalLineConfig } from "../../../types/fieldTrip";
 import { escapeXml, splitLines } from "../xmlEscape";
 
 /**
@@ -43,15 +44,32 @@ export function buildSectionCloseTag(): string {
 }
 
 /**
- * First paragraph carrying A4 page geometry & section properties (<hp:secPr>).
+ * First paragraph carrying A4 page geometry, section properties (<hp:secPr>),
+ * and an automatic centered page-number footer ("- 1 -").
  */
 export function buildSecPrParagraph(
   ids: XmlIdGenerator,
   titleText: string,
   charPrId = 2,
-  paraPrId = 1
+  paraPrId = 1,
+  includePageFooter = true
 ): string {
   const safe = escapeXml(titleText);
+  const footerCtrl = includePageFooter
+    ? `
+      <hp:ctrl>
+        <hp:footer id="${ids.nextTableId()}" applyPageType="BOTH">
+          <hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="${BODY_WIDTH}" textHeight="1500" hasTextRef="0" hasNumRef="0">
+            <hp:p id="${ids.nextParaId()}" paraPrIDRef="1" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">
+              <hp:run charPrIDRef="6"><hp:t>- </hp:t></hp:run>
+              <hp:run charPrIDRef="6"><hp:ctrl><hp:autoNum num="1" numType="PAGE"><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar="" supscript="0"/></hp:autoNum></hp:ctrl><hp:t/></hp:run>
+              <hp:run charPrIDRef="6"><hp:t> -</hp:t></hp:run>
+            </hp:p>
+          </hp:subList>
+        </hp:footer>
+      </hp:ctrl>`
+    : "";
+
   return `  <hp:p id="${ids.nextParaId()}" paraPrIDRef="${paraPrId}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">
     <hp:run charPrIDRef="${charPrId}">
       <hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" outlineShapeIDRef="1" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0">
@@ -82,7 +100,7 @@ export function buildSecPrParagraph(
       </hp:secPr>
       <hp:ctrl>
         <hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/>
-      </hp:ctrl>
+      </hp:ctrl>${footerCtrl}
       <hp:t>${safe}</hp:t>
     </hp:run>
   </hp:p>`;
@@ -137,10 +155,12 @@ export interface TableCellSpec {
   paraPrId?: number;
   borderFillId?: number;
   colSpan?: number;
+  rowSpan?: number;
 }
 
 export interface TableRowSpec {
   isHeader?: boolean;
+  rowHeight?: number;
   cells: TableCellSpec[];
 }
 
@@ -150,29 +170,39 @@ export interface TableRowSpec {
 export function buildTable(
   ids: XmlIdGenerator,
   colRatios: number[],
-  rows: TableRowSpec[]
+  rows: TableRowSpec[],
+  options?: {
+    tableBorderFillId?: number;
+    repeatHeader?: boolean;
+  }
 ): string {
   const colCnt = colRatios.length;
   const rowCnt = rows.length;
   const ratioSum = colRatios.reduce((acc, r) => acc + r, 0) || 1;
 
-  // Compute exact integer column widths whose sum strictly equals BODY_WIDTH
   const colWidths = colRatios.map((r) => Math.floor((BODY_WIDTH * r) / ratioSum));
   const widthRemainder = BODY_WIDTH - colWidths.reduce((acc, w) => acc + w, 0);
   if (colWidths.length > 0) {
     colWidths[colWidths.length - 1] += widthRemainder;
   }
 
-  const rowHeight = 1800;
-  const totalHeight = rowHeight * Math.max(1, rowCnt);
+  const defaultRowHeight = 1800;
+  const totalHeight = rows.reduce(
+    (sum, r) => sum + (r.rowHeight ?? defaultRowHeight),
+    0
+  );
   const tableId = ids.nextTableId();
+  const tableBorderFillId = options?.tableBorderFillId ?? 2;
+  const repeatHeader = options?.repeatHeader === false ? "0" : "1";
 
   const trXml = rows
     .map((row, rowIdx) => {
+      const thisRowHeight = row.rowHeight ?? defaultRowHeight;
       let colCursor = 0;
       const tcXml = row.cells
         .map((cell) => {
           const colSpan = Math.max(1, cell.colSpan ?? 1);
+          const rowSpan = Math.max(1, cell.rowSpan ?? 1);
           const spanWidth = colWidths
             .slice(colCursor, colCursor + colSpan)
             .reduce((acc, w) => acc + w, 0);
@@ -196,8 +226,8 @@ export function buildTable(
             ${cellParagraphs}
           </hp:subList>
           <hp:cellAddr colAddr="${colAddr}" rowAddr="${rowIdx}"/>
-          <hp:cellSpan colSpan="${colSpan}" rowSpan="1"/>
-          <hp:cellSz width="${spanWidth}" height="${rowHeight}"/>
+          <hp:cellSpan colSpan="${colSpan}" rowSpan="${rowSpan}"/>
+          <hp:cellSz width="${spanWidth}" height="${thisRowHeight * rowSpan}"/>
           <hp:cellMargin left="220" right="220" top="140" bottom="140"/>
         </hp:tc>`;
         })
@@ -209,7 +239,7 @@ export function buildTable(
 
   return `  <hp:p id="${ids.nextParaId()}" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">
     <hp:run charPrIDRef="0">
-      <hp:tbl id="${tableId}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="${rowCnt}" colCnt="${colCnt}" cellSpacing="0" borderFillIDRef="2" noAdjust="0">
+      <hp:tbl id="${tableId}" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="${repeatHeader}" rowCnt="${rowCnt}" colCnt="${colCnt}" cellSpacing="0" borderFillIDRef="${tableBorderFillId}" noAdjust="0">
         <hp:sz width="${BODY_WIDTH}" widthRelTo="ABSOLUTE" height="${totalHeight}" heightRelTo="ABSOLUTE" protect="0"/>
         <hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>
         <hp:outMargin left="0" right="0" top="180" bottom="240"/>
@@ -219,4 +249,81 @@ ${trXml}
       <hp:t/>
     </hp:run>
   </hp:p>`;
+}
+
+/**
+ * Builds a right-aligned Korean official school approval box table (결재란)
+ * using an invisible left spacer column so total width strictly equals BODY_WIDTH (48190).
+ */
+export function buildApprovalBoxTable(
+  ids: XmlIdGenerator,
+  approvalLine: ApprovalLineConfig | undefined,
+  leftCaption = ""
+): string | null {
+  if (approvalLine === "none") return null;
+
+  const roles =
+    approvalLine === "3step"
+      ? ["담당", "교감", "교장"]
+      : ["담당", "부장", "교감", "교장"];
+
+  // Left spacer + "결재" label + role columns
+  const roleRatio = 12;
+  const labelRatio = 7;
+  const spacerRatio = 100 - labelRatio - roleRatio * roles.length;
+  const colRatios = [spacerRatio, labelRatio, ...roles.map(() => roleRatio)];
+
+  const rows: TableRowSpec[] = [
+    {
+      rowHeight: 1400,
+      cells: [
+        {
+          text: leftCaption,
+          borderFillId: 1,
+          charPrId: 6,
+          paraPrId: 8,
+        },
+        {
+          text: "결 재",
+          borderFillId: 3,
+          charPrId: 4,
+          paraPrId: 7,
+        },
+        ...roles.map((r) => ({
+          text: r,
+          borderFillId: 3,
+          charPrId: 4,
+          paraPrId: 7,
+        })),
+      ],
+    },
+    {
+      rowHeight: 2800,
+      cells: [
+        {
+          text: "",
+          borderFillId: 1,
+          charPrId: 6,
+          paraPrId: 8,
+        },
+        {
+          text: "서 명",
+          borderFillId: 3,
+          charPrId: 6,
+          paraPrId: 7,
+        },
+        ...roles.map(() => ({
+          text: "",
+          borderFillId: 2,
+          charPrId: 5,
+          paraPrId: 7,
+        })),
+      ],
+    },
+  ];
+
+  return buildTable(ids, colRatios, rows, {
+    tableBorderFillId: 1,
+    repeatHeader: false,
+  });
 }

@@ -13,6 +13,7 @@ export default defineConfig({
         manualChunks: {
           genai: ["@google/genai"],
           hwpx: ["jszip"],
+          vendor: ["react", "react-dom", "zod", "lucide-react"],
         },
       },
     },

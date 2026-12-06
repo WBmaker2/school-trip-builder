@@ -114,5 +114,49 @@ describe("hwpxBuilder (KS X 6101 / OWPML)", () => {
     assertWellFormedXml(noticeXml, "notice section0.xml");
     expect(noticeXml).toContain("참가 동의서");
     expect(noticeXml).toContain("절   취   선");
+
+    // Page footer autoNum & approval box must be present in plan mode
+    expect(combinedXml).toContain("<hp:footer");
+    expect(combinedXml).toContain('numType="PAGE"');
+    expect(combinedXml).toContain("결 재");
+  });
+
+  it("generates well-formed XML and exact BODY_WIDTH tables for all 4 supplementary official .hwpx forms and overnight multi-day plans", async () => {
+    const plan = createSampleFieldTripPlan();
+    plan.meta.tripDuration = "1박 2일";
+    plan.meta.tripDays = 2;
+    plan.meta.waypoints = [{ id: "wp1", day: 2, placeName: "서울대공원" }];
+    plan.safety.overnightSafety = {
+      accommodationName: "과천 지정 숙소",
+      curfewTime: "22:00",
+      nightPatrolPlan: "2인 1조 순찰",
+      fireEvacuationNote: "비상구 사전 확인",
+    };
+
+    const modes = ["plan", "pre_visit", "bus_check", "settlement", "bus_roster"] as const;
+    for (const mode of modes) {
+      const buffer = await buildHwpxBuffer(plan, mode);
+      const firstHeader = inspectFirstZipLocalHeader(buffer);
+      expect(firstHeader.fileName).toBe("mimetype");
+      expect(firstHeader.compressionMethod).toBe(0);
+
+      const zip = await JSZip.loadAsync(buffer);
+      const sectionXml = await zip.file("Contents/section0.xml")!.async("string");
+      const doc = assertWellFormedXml(sectionXml, `${mode} section0.xml`);
+
+      const tables = Array.from(doc.getElementsByTagName("hp:tbl"));
+      expect(tables.length).toBeGreaterThanOrEqual(1);
+      for (const tbl of tables) {
+        const rows = Array.from(tbl.getElementsByTagName("hp:tr"));
+        for (const row of rows) {
+          const cellSizes = Array.from(row.getElementsByTagName("hp:cellSz"));
+          const widthSum = cellSizes.reduce(
+            (sum, el) => sum + Number(el.getAttribute("width") || 0),
+            0
+          );
+          expect(widthSum).toBe(BODY_WIDTH);
+        }
+      }
+    }
   });
 });

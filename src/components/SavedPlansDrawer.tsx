@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Copy, FolderOpen, Save, Trash2, X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { Copy, Download, FolderOpen, Save, Trash2, Upload, X } from "lucide-react";
 import type { SavedPlanSnapshot } from "../types/fieldTrip";
 
 interface SavedPlansDrawerProps {
@@ -9,6 +9,8 @@ interface SavedPlansDrawerProps {
   hasActivePlan: boolean;
   onClose: () => void;
   onSaveCurrent: () => void;
+  onExportJson: () => void;
+  onImportJsonFile: (file: File) => void;
   onLoadSnapshot: (snapshot: SavedPlanSnapshot) => void;
   onDuplicateSnapshot: (id: string) => void;
   onDeleteSnapshot: (id: string) => void;
@@ -21,10 +23,14 @@ export function SavedPlansDrawer({
   hasActivePlan,
   onClose,
   onSaveCurrent,
+  onExportJson,
+  onImportJsonFile,
   onLoadSnapshot,
   onDuplicateSnapshot,
   onDeleteSnapshot,
 }: SavedPlansDrawerProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -36,6 +42,14 @@ export function SavedPlansDrawer({
 
   if (!isOpen) return null;
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onImportJsonFile(file);
+      e.target.value = "";
+    }
+  };
+
   return (
     <div className="no-print fixed inset-0 z-40 flex justify-end">
       <div
@@ -45,13 +59,13 @@ export function SavedPlansDrawer({
       />
       <aside
         aria-label="저장된 계획서 목록"
-        className="relative z-10 flex h-full w-[min(92vw,400px)] flex-col border-l border-slate-200 bg-white shadow-2xl"
+        className="relative z-10 flex h-full w-[min(92vw,420px)] flex-col border-l border-slate-200 bg-white shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div className="flex items-center gap-2">
             <FolderOpen className="h-4.5 w-4.5 text-[#1E3A8A]" aria-hidden="true" />
             <h2 className="text-sm font-bold text-slate-900">
-              저장된 계획서 ({snapshots.length}/10)
+              저장된 계획서 · 동학년 공유 ({snapshots.length}/10)
             </h2>
           </div>
           <button
@@ -64,7 +78,7 @@ export function SavedPlansDrawer({
           </button>
         </div>
 
-        <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-3">
+        <div className="space-y-2 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5">
           <button
             type="button"
             onClick={onSaveCurrent}
@@ -74,8 +88,37 @@ export function SavedPlansDrawer({
             <Save className="h-3.5 w-3.5" />
             현재 편집 중인 계획서 스냅샷 저장
           </button>
-          <p className="mt-1.5 text-[11px] text-slate-500">
-            이 브라우저에 최대 10건까지 자동·수동 보관됩니다.
+
+          {/* Colleague JSON Export / Import */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={onExportJson}
+              disabled={!hasActivePlan}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <Download className="h-3.5 w-3.5 text-[#1E3A8A]" />
+              JSON 내보내기
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <Upload className="h-3.5 w-3.5 text-emerald-700" />
+              JSON 불러오기
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          </div>
+
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            동학년 선생님께 <strong>JSON 파일</strong>을 공유하면 API 키나 재조회 없이 기안서·예산·가정통신문을 이어서 편집할 수 있습니다.
           </p>
         </div>
 
@@ -86,7 +129,7 @@ export function SavedPlansDrawer({
                 저장된 계획서가 없습니다
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                기안서를 생성하면 자동으로 로컬 스냅샷이 저장되어 무료 API 할당량을 아낄 수 있습니다.
+                기안서를 생성하거나 편집하면 자동으로 로컬 스냅샷이 저장됩니다.
               </p>
             </div>
           ) : (
@@ -122,6 +165,9 @@ export function SavedPlansDrawer({
                       </div>
                       <p className="mt-1 text-[11px] text-slate-600">
                         {snap.placeName} · {snap.schoolLevel} {snap.grade} · {snap.studentCount}명
+                        {snap.plan.meta.tripDuration && snap.plan.meta.tripDuration !== "당일"
+                          ? ` · ${snap.plan.meta.tripDuration}`
+                          : ""}
                       </p>
                       <p className="mt-1 text-[11px] tabular-nums text-slate-400">
                         체험일 {snap.tripDate} · 저장{" "}

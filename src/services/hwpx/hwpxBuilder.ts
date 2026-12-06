@@ -1,8 +1,13 @@
 import JSZip from "jszip";
 import type { FieldTripPlan, HwpxExportMode } from "../../types/fieldTrip";
 import { calculateBudgetSummary, calculateItemSubtotal, formatKrw } from "../budgetCalculator";
+import { calculateSettlementSummary } from "../settlementCalculator";
+import { buildBusCheckBodyFragments } from "./builders/busCheckSectionXml";
+import { buildBusRosterBodyFragments } from "./builders/busRosterSectionXml";
 import { buildNoticeBodyFragments } from "./builders/noticeSectionXml";
 import { buildPlanBodyFragments } from "./builders/planSectionXml";
+import { buildPreVisitBodyFragments } from "./builders/preVisitSectionXml";
+import { buildSettlementBodyFragments } from "./builders/settlementSectionXml";
 import {
   buildSectionCloseTag,
   buildSectionOpenTag,
@@ -24,23 +29,40 @@ export function buildSection0Xml(plan: FieldTripPlan, mode: HwpxExportMode): str
   const ids = createXmlIdGenerator();
   const fragments: string[] = [];
 
-  if (mode === "plan") {
-    fragments.push(...buildPlanBodyFragments(plan, ids, true));
-  } else if (mode === "notice") {
-    fragments.push(
-      ...buildNoticeBodyFragments(plan, ids, {
-        includeSecPr: true,
-        pageBreakBefore: false,
-      })
-    );
-  } else {
-    fragments.push(...buildPlanBodyFragments(plan, ids, true));
-    fragments.push(
-      ...buildNoticeBodyFragments(plan, ids, {
-        includeSecPr: false,
-        pageBreakBefore: true,
-      })
-    );
+  switch (mode) {
+    case "plan":
+      fragments.push(...buildPlanBodyFragments(plan, ids, true));
+      break;
+    case "notice":
+      fragments.push(
+        ...buildNoticeBodyFragments(plan, ids, {
+          includeSecPr: true,
+          pageBreakBefore: false,
+        })
+      );
+      break;
+    case "pre_visit":
+      fragments.push(...buildPreVisitBodyFragments(plan, ids));
+      break;
+    case "bus_check":
+      fragments.push(...buildBusCheckBodyFragments(plan, ids));
+      break;
+    case "settlement":
+      fragments.push(...buildSettlementBodyFragments(plan, ids));
+      break;
+    case "bus_roster":
+      fragments.push(...buildBusRosterBodyFragments(plan, ids));
+      break;
+    case "combined":
+    default:
+      fragments.push(...buildPlanBodyFragments(plan, ids, true));
+      fragments.push(
+        ...buildNoticeBodyFragments(plan, ids, {
+          includeSecPr: false,
+          pageBreakBefore: true,
+        })
+      );
+      break;
   }
 
   return [buildSectionOpenTag(), ...fragments, buildSectionCloseTag()].join("\n");
@@ -55,10 +77,50 @@ export function buildPlainTextDocument(plan: FieldTripPlan, mode: HwpxExportMode
     plan.roundUpTo100
   );
 
+  if (mode === "pre_visit") {
+    lines.push(`[${plan.meta.grade} 현장체험학습(${plan.meta.placeName}) 사전답사 보고서]`);
+    lines.push(`주소: ${plan.safety.venueAddress}`);
+    lines.push(`운영·휴무: ${plan.venueSummary.operatingHours} / ${plan.venueSummary.closedDays}`);
+    plan.safety.busParking.forEach((b) => lines.push(`- 대형버스 주차: ${b.name} (${b.detail})`));
+    plan.safety.emergencyHospitals.forEach((h) => lines.push(`- 인근 응급실: ${h.name} (${h.distanceOrNote})`));
+    return lines.join("\n");
+  }
+
+  if (mode === "bus_check") {
+    lines.push(`[${plan.meta.grade} 현장체험학습 전세버스 출발 전 안전점검표]`);
+    lines.push(`운행일: ${plan.meta.tripDate} | 목적지: ${plan.meta.placeName} | 전세버스 ${plan.meta.busCount}대`);
+    return lines.join("\n");
+  }
+
+  if (mode === "settlement") {
+    const settlement = calculateSettlementSummary(
+      plan.budgetItems,
+      plan.meta.studentCount,
+      plan.meta.teacherCount,
+      plan.roundUpTo100
+    );
+    lines.push(`[${plan.meta.grade} 현장체험학습(${plan.meta.placeName}) 결과보고서 및 정산서]`);
+    lines.push(
+      `예산 총액: ${formatKrw(settlement.plannedTotal)} / 실집행액: ${formatKrw(settlement.actualTotal)} / 잔액: ${formatKrw(settlement.totalBalance)}`
+    );
+    lines.push(
+      `1인당 징수액: ${formatKrw(settlement.perStudentCollected)} / 1인당 정산(환불)액: ${formatKrw(settlement.perStudentRefund)}`
+    );
+    return lines.join("\n");
+  }
+
+  if (mode === "bus_roster") {
+    lines.push(`[${plan.meta.grade} 현장체험학습(${plan.meta.placeName}) 호차별 배차·인원 점검표]`);
+    (plan.busAssignments ?? []).forEach((b) => {
+      lines.push(`- ${b.busNumber}호차: ${b.classLabels} (학생 ${b.studentCount}명, 교사 ${b.teacherCount}명)`);
+    });
+    return lines.join("\n");
+  }
+
   if (mode === "plan" || mode === "combined") {
     lines.push(`[${plan.document.title}]`);
     lines.push(
-      `일시: ${plan.meta.tripDate} (${plan.meta.startTime}~${plan.meta.endTime}) | 장소: ${plan.meta.placeName}`
+      `일시: ${plan.meta.tripDate} [${plan.meta.tripDuration ?? "당일"}] (${plan.meta.startTime}~${plan.meta.endTime}) | 장소: ${plan.meta.placeName}`
     );
     lines.push(
       `대상: ${plan.meta.schoolLevel} ${plan.meta.grade} 학생 ${plan.meta.studentCount}명, 인솔교사 ${plan.meta.teacherCount}명 (버스 ${plan.meta.busCount}대)`
@@ -72,7 +134,9 @@ export function buildPlainTextDocument(plan: FieldTripPlan, mode: HwpxExportMode
     lines.push("");
     lines.push("3. 세부 일정");
     plan.schedule.forEach((s) =>
-      lines.push(`  - [${s.timeRange}] ${s.activity} (${s.location} / ${s.leadRole}) — 안전: ${s.safetyNote}`)
+      lines.push(
+        `  - [${(plan.meta.tripDays ?? 1) > 1 ? `${s.day ?? 1}일차 ` : ""}${s.timeRange}] ${s.activity} (${s.location} / ${s.leadRole}) — 안전: ${s.safetyNote}`
+      )
     );
     lines.push("");
     lines.push("4. 안전 및 응급 매뉴얼");
@@ -128,13 +192,33 @@ export function buildPlainTextDocument(plan: FieldTripPlan, mode: HwpxExportMode
 export function getHwpxFilename(plan: FieldTripPlan, mode: HwpxExportMode): string {
   const place = sanitizeFilenameSegment(plan.meta.placeName);
   const grade = sanitizeFilenameSegment(plan.meta.grade);
-  const modeLabel =
-    mode === "plan"
-      ? "기본계획서_안전예산"
-      : mode === "notice"
-        ? "가정통신문_참가동의서"
-        : "통합기안패키지";
-  return `현장체험학습_${modeLabel}_${grade}_${place}.hwpx`;
+  const modeLabels: Record<HwpxExportMode, string> = {
+    plan: "기본계획서_안전예산",
+    notice: "가정통신문_참가동의서",
+    combined: "통합기안패키지",
+    pre_visit: "사전답사보고서",
+    bus_check: "전세버스_안전점검표",
+    settlement: "결과보고서_정산서",
+    bus_roster: "호차별_배차인원점검표",
+  };
+  return `현장체험학습_${modeLabels[mode]}_${grade}_${place}.hwpx`;
+}
+
+function getDocumentTitle(plan: FieldTripPlan, mode: HwpxExportMode): string {
+  switch (mode) {
+    case "notice":
+      return plan.parentNotice.headline;
+    case "pre_visit":
+      return `${plan.meta.grade} 현장체험학습 사전답사 보고서`;
+    case "bus_check":
+      return `${plan.meta.grade} 전세버스 출발 전 안전점검표`;
+    case "settlement":
+      return `${plan.meta.grade} 현장체험학습 결과보고서 및 정산서`;
+    case "bus_roster":
+      return `${plan.meta.grade} 호차별 배차 및 인원 점검표`;
+    default:
+      return plan.document.title;
+  }
 }
 
 /**
@@ -150,10 +234,7 @@ export async function buildHwpxBuffer(
   // ⚠️ CRITICAL: mimetype must be the first ZIP entry and stored uncompressed (STORE)
   zip.file("mimetype", HWPX_MIMETYPE, { compression: "STORE" });
 
-  const title =
-    mode === "notice"
-      ? plan.parentNotice.headline
-      : plan.document.title;
+  const title = getDocumentTitle(plan, mode);
 
   zip.file("version.xml", buildVersionXml(), { compression: "DEFLATE" });
   zip.file("settings.xml", buildSettingsXml(), { compression: "DEFLATE" });
