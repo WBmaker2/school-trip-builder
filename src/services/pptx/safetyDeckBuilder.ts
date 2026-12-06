@@ -82,6 +82,12 @@ function addHeaderChrome(
   });
 }
 
+function clampText(input: string, maxChars: number): string {
+  const cleaned = (input || "").replace(/\s+/g, " ").trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  return `${cleaned.slice(0, Math.max(1, maxChars - 1))}…`;
+}
+
 function addBulletCard(
   slide: PptxSlide,
   x: number,
@@ -102,7 +108,7 @@ function addBulletCard(
     line: { color: "E2E8F0", pt: 1 },
   });
 
-  slide.addText(heading, {
+  slide.addText(clampText(heading, 42), {
     x: x + 0.3,
     y: y + 0.24,
     w: w - 0.6,
@@ -113,11 +119,12 @@ function addBulletCard(
     color: accentHex,
   });
 
-  const textRuns = items.map((line) => ({
-    text: `• ${line}`,
+  const maxLineChars = w > 8 ? 110 : 62;
+  const textRuns = items.slice(0, 6).map((line) => ({
+    text: `• ${clampText(line, maxLineChars)}`,
     options: {
       breakLine: true,
-      paraSpaceAfter: 8,
+      paraSpaceAfter: 7,
     },
   }));
 
@@ -127,7 +134,7 @@ function addBulletCard(
     w: w - 0.6,
     h: h - 0.95,
     fontFace: FONT_KO,
-    fontSize: 15,
+    fontSize: 14.5,
     color: COLOR_SLATE,
     valign: "top",
   });
@@ -245,24 +252,25 @@ export async function buildSafetyDeckBuffer(
           text: (plan.meta.tripDays ?? 1) > 1 ? `${row.day ?? 1}일차 ${row.timeRange}` : row.timeRange,
           options: { align: "center" as const },
         },
-        { text: row.activity },
-        { text: row.location, options: { align: "center" as const } },
-        { text: row.safetyNote },
+        { text: clampText(row.activity, 36) },
+        { text: clampText(row.location, 18), options: { align: "center" as const } },
+        { text: clampText(row.safetyNote, 40) },
       ]),
     ];
 
     slide.addTable(tableRows, {
       x: 0.7,
-      y: 1.75,
+      y: 1.72,
       w: 11.93,
-      colW: [2.2, 3.8, 2.2, 3.73],
+      colW: [2.1, 3.8, 2.2, 3.83],
+      rowH: 0.56,
       fontFace: FONT_KO,
-      fontSize: 13,
+      fontSize: 12.5,
       color: COLOR_SLATE_DARK,
       border: { pt: 1, color: "CBD5E1" },
       fill: { color: COLOR_WHITE },
       valign: "middle",
-      margin: [6, 8, 6, 8],
+      margin: [4, 7, 4, 7],
     });
   }
 

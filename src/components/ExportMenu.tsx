@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Bus,
+  Calculator,
   Check,
   ChevronDown,
   ClipboardCheck,
@@ -10,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   IdCard,
+  Landmark,
   Loader2,
   Mail,
   MapPinned,
@@ -302,6 +304,38 @@ export function ExportMenu({
                   </p>
                   <p className="text-[11px] text-slate-500">
                     예산 대비 실집행액·잔액·1인당 환불액 자동 반영
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => handleDownloadHwpx("council_agenda")}
+                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-slate-50"
+              >
+                <Landmark className="mt-0.5 h-4 w-4 shrink-0 text-[#1E3A8A]" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    학교운영위원회 심의 안건서 (.hwpx)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    의안번호·수익자부담경비·저소득층 지원·안전대책
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => handleDownloadHwpx("edufine_budget")}
+                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-slate-50"
+              >
+                <Calculator className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    K-에듀파인 산출기초서 (.hwpx)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    수익자부담·학교회계 세출 요약 및 단가×수량 산출표
                   </p>
                 </div>
               </button>

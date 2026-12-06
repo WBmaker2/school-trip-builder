@@ -9,6 +9,7 @@ import {
   Loader2,
   MapPin,
   Plus,
+  Scale,
   Search,
   ShieldAlert,
   Sparkles,
@@ -38,6 +39,7 @@ interface InputPanelProps {
   onGenerate: () => void;
   onLoadSample: () => void;
   onApplyPreset: (preset: VenuePreset) => void;
+  onOpenCompareModal: () => void;
   onOpenApiKeyModal: () => void;
   onDismissError: () => void;
 }
@@ -57,6 +59,7 @@ export function InputPanel({
   onGenerate,
   onLoadSample,
   onApplyPreset,
+  onOpenCompareModal,
   onOpenApiKeyModal,
   onDismissError,
 }: InputPanelProps) {
@@ -154,16 +157,28 @@ export function InputPanel({
         onSubmit={handleSubmit}
         className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs"
       >
-        <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <h2 className="text-sm font-bold text-slate-900">체험학습 기본 조건</h2>
-          <button
-            type="button"
-            onClick={onLoadSample}
-            disabled={isBusy}
-            className="text-xs font-semibold text-[#1D4ED8] hover:text-[#1E3A8A] hover:underline disabled:opacity-40"
-          >
-            샘플 불러오기
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="open-venue-compare-btn"
+              onClick={onOpenCompareModal}
+              disabled={isBusy}
+              className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2 py-1 text-[11px] font-bold text-[#1E3A8A] transition-colors hover:bg-blue-100 disabled:opacity-40"
+            >
+              <Scale className="h-3 w-3" aria-hidden="true" />
+              후보지 비교
+            </button>
+            <button
+              type="button"
+              onClick={onLoadSample}
+              disabled={isBusy}
+              className="text-xs font-semibold text-[#1D4ED8] hover:text-[#1E3A8A] hover:underline disabled:opacity-40"
+            >
+              샘플 불러오기
+            </button>
+          </div>
         </div>
 
         {/* School-level quick presets */}

@@ -48,10 +48,19 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          genai: ["@google/genai"],
-          hwpx: ["jszip"],
-          vendor: ["react", "react-dom", "zod", "lucide-react"],
+        manualChunks(id) {
+          if (id.includes("node_modules/@google/genai")) return "genai";
+          if (id.includes("node_modules/jszip") || id.includes("/services/hwpx/")) {
+            return "hwpx";
+          }
+          if (
+            id.includes("node_modules/react") ||
+            id.includes("node_modules/zod") ||
+            id.includes("node_modules/lucide-react")
+          ) {
+            return "vendor";
+          }
+          return undefined;
         },
       },
     },

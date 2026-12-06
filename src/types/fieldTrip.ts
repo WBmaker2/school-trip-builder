@@ -16,7 +16,9 @@ export type HwpxExportMode =
   | "bus_roster"
   | "worksheet"
   | "bilingual_notice"
-  | "safety_cards";
+  | "safety_cards"
+  | "council_agenda"
+  | "edufine_budget";
 
 export type NoticeLanguage = "en" | "zh" | "vi" | "ja";
 

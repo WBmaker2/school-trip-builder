@@ -1,8 +1,12 @@
 import { useState } from "react";
 import {
+  Calculator,
+  Check,
+  Copy,
   CopyCheck,
   Download,
   FileSpreadsheet,
+  Landmark,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -11,6 +15,7 @@ import {
   calculateItemSubtotal,
   formatKrw,
 } from "../../services/budgetCalculator";
+import { buildEdufineCopyText } from "../../services/hwpx/builders/edufineBudgetSectionXml";
 import { downloadHwpxFile } from "../../services/hwpx/hwpxBuilder";
 import { getItemActualAmount } from "../../services/settlementCalculator";
 import type { BudgetCategory, FieldTripPlan } from "../../types/fieldTrip";
@@ -36,6 +41,7 @@ export function BudgetTableTab({
   onToast,
 }: BudgetTableTabProps) {
   const [mode, setMode] = useState<"budget" | "settlement">("budget");
+  const [copiedEdufine, setCopiedEdufine] = useState(false);
 
   const {
     summary,
@@ -54,6 +60,28 @@ export function BudgetTableTab({
   const handleDownloadSettlementHwpx = async () => {
     const filename = await downloadHwpxFile(plan, "settlement");
     onToast(`결과보고서·정산서(${filename}) 다운로드를 시작했습니다.`);
+  };
+
+  const handleDownloadCouncilAgenda = async () => {
+    const filename = await downloadHwpxFile(plan, "council_agenda");
+    onToast(`학교운영위원회 심의 안건서(${filename}) 다운로드를 시작했습니다.`);
+  };
+
+  const handleDownloadEdufineBudget = async () => {
+    const filename = await downloadHwpxFile(plan, "edufine_budget");
+    onToast(`K-에듀파인 산출기초서(${filename}) 다운로드를 시작했습니다.`);
+  };
+
+  const handleCopyEdufineText = async () => {
+    const text = buildEdufineCopyText(plan);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedEdufine(true);
+      onToast("K-에듀파인 지출 품의서 붙여넣기용 텍스트를 복사했습니다.");
+      setTimeout(() => setCopiedEdufine(false), 2000);
+    } catch {
+      onToast("클립보드 복사에 실패했습니다. 브라우저 권한을 확인해 주세요.");
+    }
   };
 
   return (
@@ -192,6 +220,49 @@ export function BudgetTableTab({
                   절상 전 {formatKrw(summary.perStudentRaw)}
                 </p>
               )}
+            </div>
+          </section>
+
+          {/* Quick School Council & K-Edufine Export Bar */}
+          <section
+            aria-label="학운위 및 K-에듀파인 행정 서식 출력"
+            className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200/80 bg-blue-50/45 px-3.5 py-2.5"
+          >
+            <p className="text-xs font-semibold text-slate-700">
+              학교운영위원회 · K-에듀파인 행정 연계
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="download-council-agenda-btn"
+                onClick={handleDownloadCouncilAgenda}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1D4ED8]"
+              >
+                <Landmark className="h-3.5 w-3.5" aria-hidden="true" />
+                학운위 안건서 .hwpx
+              </button>
+              <button
+                type="button"
+                data-testid="download-edufine-budget-btn"
+                onClick={handleDownloadEdufineBudget}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-semibold text-sky-900 transition-colors hover:bg-sky-100"
+              >
+                <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
+                에듀파인 기초서 .hwpx
+              </button>
+              <button
+                type="button"
+                data-testid="copy-edufine-text-btn"
+                onClick={handleCopyEdufineText}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+              >
+                {copiedEdufine ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+                )}
+                {copiedEdufine ? "품의 텍스트 복사됨" : "에듀파인 품의 복사"}
+              </button>
             </div>
           </section>
 

@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   Download,
   IdCard,
+  Moon,
   RotateCcw,
+  Sun,
   Users,
 } from "lucide-react";
 import {
@@ -16,6 +18,8 @@ import type { BusAssignment, FieldTripPlan } from "../../types/fieldTrip";
 
 interface DispatchCheckTabProps {
   plan: FieldTripPlan;
+  isDark: boolean;
+  onToggleDarkMode: () => void;
   onChangePlan: (updater: (prev: FieldTripPlan) => FieldTripPlan) => void;
   onToast: (message: string) => void;
 }
@@ -33,6 +37,8 @@ const CHECKPOINT_META: Array<{
 
 export function DispatchCheckTab({
   plan,
+  isDark,
+  onToggleDarkMode,
   onChangePlan,
   onToast,
 }: DispatchCheckTabProps) {
@@ -325,7 +331,25 @@ export function DispatchCheckTab({
               각 단계별 호차 탑승 인원 확인 후 버튼을 탭하면 이 기기에 자동 기록됩니다.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="dispatch-dark-mode-toggle"
+              aria-pressed={isDark}
+              onClick={onToggleDarkMode}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                isDark
+                  ? "border-indigo-400/60 bg-indigo-950 text-indigo-100 hover:bg-indigo-900"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              {isDark ? (
+                <Sun className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              ) : (
+                <Moon className="h-3.5 w-3.5 text-[#1E3A8A]" aria-hidden="true" />
+              )}
+              <span>{isDark ? "야간모드 켜짐" : "야간모드"}</span>
+            </button>
             <span
               data-testid="dispatch-progress"
               className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold tabular-nums text-[#1E3A8A]"

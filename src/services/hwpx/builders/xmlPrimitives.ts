@@ -165,6 +165,45 @@ export interface TableRowSpec {
 }
 
 /**
+ * Estimates a safe HWPUNIT row height from the longest wrapped cell in the row
+ * so Hancom Hangul renders clean non-clipped rows on initial open.
+ */
+export function estimateRowHeight(
+  row: TableRowSpec,
+  colWidths: number[]
+): number {
+  if (typeof row.rowHeight === "number" && row.rowHeight > 0) {
+    return row.rowHeight;
+  }
+
+  let maxLines = 1;
+  let colCursor = 0;
+
+  for (const cell of row.cells) {
+    const colSpan = Math.max(1, cell.colSpan ?? 1);
+    const spanWidth = colWidths
+      .slice(colCursor, colCursor + colSpan)
+      .reduce((acc, w) => acc + w, 0);
+    colCursor += colSpan;
+
+    // Usable cell text width minus horizontal cell margins (440 HWPUNIT)
+    // Approximate 1 Korean glyph (~9.5pt) ≈ 950 HWPUNIT width
+    const charsPerLine = Math.max(4, Math.floor((spanWidth - 440) / 920));
+    const lines = splitLines(cell.text);
+    let cellVisualLines = 0;
+    for (const line of lines) {
+      cellVisualLines += Math.max(1, Math.ceil(line.length / charsPerLine));
+    }
+    if (cellVisualLines > maxLines) {
+      maxLines = cellVisualLines;
+    }
+  }
+
+  // Base 1800 HWPUNIT for single line, +920 HWPUNIT per additional line
+  return Math.max(1800, 900 + maxLines * 920);
+}
+
+/**
  * Builds an exact-width OWPML table whose column widths always sum to BODY_WIDTH (48190).
  */
 export function buildTable(
@@ -186,18 +225,15 @@ export function buildTable(
     colWidths[colWidths.length - 1] += widthRemainder;
   }
 
-  const defaultRowHeight = 1800;
-  const totalHeight = rows.reduce(
-    (sum, r) => sum + (r.rowHeight ?? defaultRowHeight),
-    0
-  );
+  const rowHeights = rows.map((r) => estimateRowHeight(r, colWidths));
+  const totalHeight = rowHeights.reduce((sum, h) => sum + h, 0);
   const tableId = ids.nextTableId();
   const tableBorderFillId = options?.tableBorderFillId ?? 2;
   const repeatHeader = options?.repeatHeader === false ? "0" : "1";
 
   const trXml = rows
     .map((row, rowIdx) => {
-      const thisRowHeight = row.rowHeight ?? defaultRowHeight;
+      const thisRowHeight = rowHeights[rowIdx];
       let colCursor = 0;
       const tcXml = row.cells
         .map((cell) => {

@@ -68,8 +68,9 @@ export function buildSafetyCardBodyFragments(
 
   const rows: TableRowSpec[] = [];
   for (let r = 0; r < 4; r += 1) {
+    // 4 rows * 14800 = 59200 HWPUNIT, safely fitting all 8 cards on a single A4 sheet
     rows.push({
-      rowHeight: 16500,
+      rowHeight: 14800,
       cells: [
         { text: cardTexts[r * 2], borderFillId: 2, charPrId: 5, paraPrId: 8 },
         { text: cardTexts[r * 2 + 1], borderFillId: 2, charPrId: 5, paraPrId: 8 },

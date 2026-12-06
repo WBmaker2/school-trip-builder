@@ -4,7 +4,9 @@ import {
   Download,
   FolderOpen,
   KeyRound,
+  Moon,
   ShieldCheck,
+  Sun,
   WifiOff,
 } from "lucide-react";
 import { GEMINI_MODEL } from "../services/geminiClient";
@@ -14,7 +16,9 @@ interface HeaderBarProps {
   savedCount: number;
   schoolProfileName?: string;
   isOnline: boolean;
+  isDark: boolean;
   canInstallPwa: boolean;
+  onToggleDarkMode: () => void;
   onInstallPwa: () => void;
   onOpenSchoolProfile: () => void;
   onOpenApiKeyModal: () => void;
@@ -26,7 +30,9 @@ export function HeaderBar({
   savedCount,
   schoolProfileName,
   isOnline,
+  isDark,
   canInstallPwa,
+  onToggleDarkMode,
   onInstallPwa,
   onOpenSchoolProfile,
   onOpenApiKeyModal,
@@ -44,12 +50,32 @@ export function HeaderBar({
               현장체험학습 코스·안전·예산 기안서 빌더
             </h1>
             <p className="hidden truncate text-xs text-slate-500 md:block">
-              공문 기안서 · 안전교육(.pptx) · 한글 서식 10종(.hwpx) · 다국어 가정통신문 · 오프라인 현장체크
+              후보지 비교 · 학운위·에듀파인 · 안전교육(.pptx) · 한글 서식 13종(.hwpx) · 야간 현장체크
             </p>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Night / Field Dark Mode toggle */}
+          <button
+            type="button"
+            data-testid="header-dark-mode-toggle"
+            aria-pressed={isDark}
+            onClick={onToggleDarkMode}
+            title={isDark ? "주간(화이트) 모드로 전환" : "야간·버스 인솔 다크모드로 전환 (인쇄는 항상 흰 종이 유지)"}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              isDark
+                ? "border-indigo-400/50 bg-indigo-950/70 text-indigo-200 hover:bg-indigo-900/70"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            {isDark ? (
+              <Sun className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+            )}
+            <span className="hidden xl:inline">{isDark ? "주간모드" : "야간모드"}</span>
+          </button>
           {/* Offline status indicator */}
           {!isOnline && (
             <span

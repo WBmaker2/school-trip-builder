@@ -9,6 +9,11 @@ import { calculateSettlementSummary } from "../settlementCalculator";
 import { buildBilingualNoticeBodyFragments } from "./builders/bilingualNoticeSectionXml";
 import { buildBusCheckBodyFragments } from "./builders/busCheckSectionXml";
 import { buildBusRosterBodyFragments } from "./builders/busRosterSectionXml";
+import { buildCouncilAgendaBodyFragments } from "./builders/councilAgendaSectionXml";
+import {
+  buildEdufineBudgetBodyFragments,
+  buildEdufineCopyText,
+} from "./builders/edufineBudgetSectionXml";
 import { buildNoticeBodyFragments } from "./builders/noticeSectionXml";
 import { buildPlanBodyFragments } from "./builders/planSectionXml";
 import { buildPreVisitBodyFragments } from "./builders/preVisitSectionXml";
@@ -82,6 +87,12 @@ export function buildSection0Xml(
       break;
     case "safety_cards":
       fragments.push(...buildSafetyCardBodyFragments(plan, ids));
+      break;
+    case "council_agenda":
+      fragments.push(...buildCouncilAgendaBodyFragments(plan, ids));
+      break;
+    case "edufine_budget":
+      fragments.push(...buildEdufineBudgetBodyFragments(plan, ids));
       break;
     case "combined":
     default:
@@ -163,6 +174,20 @@ export function buildPlainTextDocument(plan: FieldTripPlan, mode: HwpxExportMode
     lines.push(`[${plan.meta.schoolName || "○○학교"} A4 8분할 학생 안전카드]`);
     lines.push(`장소: ${plan.meta.placeName} | 일시: ${plan.meta.tripDate}`);
     return lines.join("\n");
+  }
+
+  if (mode === "council_agenda") {
+    lines.push(
+      `[학교운영위원회 심의 안건서: ${plan.meta.grade} 현장체험학습(${plan.meta.placeName})]`
+    );
+    lines.push(
+      `총 예산 ${formatKrw(summary.totalBudget)} / 학교지원 ${formatKrw(summary.schoolSupport)} / 학생 1인당 ${formatKrw(summary.perStudentCost)}`
+    );
+    return lines.join("\n");
+  }
+
+  if (mode === "edufine_budget") {
+    return buildEdufineCopyText(plan);
   }
 
   if (mode === "plan" || mode === "combined") {
@@ -256,6 +281,8 @@ export function getHwpxFilename(
     worksheet: "학생_탐구활동지",
     bilingual_notice: `다국어병기_가정통신문${langSuffix}`,
     safety_cards: "학생안전카드_8분할",
+    council_agenda: "학운위_심의안건서",
+    edufine_budget: "에듀파인_산출기초서",
   };
   return `현장체험학습_${modeLabels[mode]}_${grade}_${place}.hwpx`;
 }
@@ -278,6 +305,10 @@ function getDocumentTitle(plan: FieldTripPlan, mode: HwpxExportMode): string {
       return `${plan.meta.schoolName || "○○학교"} 다국어 병기 가정통신문`;
     case "safety_cards":
       return `${plan.meta.grade} 현장체험학습 학생 안전카드 (A4 8분할)`;
+    case "council_agenda":
+      return `${plan.meta.grade} 현장체험학습 학교운영위원회 심의 안건서`;
+    case "edufine_budget":
+      return `${plan.meta.grade} 현장체험학습 K-에듀파인 산출기초서`;
     default:
       return plan.document.title;
   }

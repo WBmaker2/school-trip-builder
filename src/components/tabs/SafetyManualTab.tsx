@@ -15,13 +15,19 @@ import {
   Utensils,
 } from "lucide-react";
 import type { FieldTripPlan } from "../../types/fieldTrip";
+import { CourseRouteMap } from "../CourseRouteMap";
 
 interface SafetyManualTabProps {
   plan: FieldTripPlan;
+  isOnline: boolean;
   onChangePlan: (updater: (prev: FieldTripPlan) => FieldTripPlan) => void;
 }
 
-export function SafetyManualTab({ plan, onChangePlan }: SafetyManualTabProps) {
+export function SafetyManualTab({
+  plan,
+  isOnline,
+  onChangePlan,
+}: SafetyManualTabProps) {
   const [checkedIndices, setCheckedIndices] = useState<Set<number>>(new Set());
 
   const toggleCheck = (idx: number) => {
@@ -106,6 +112,9 @@ export function SafetyManualTab({ plan, onChangePlan }: SafetyManualTabProps) {
           </a>
         </div>
       </header>
+
+      {/* Course Route & Emergency Visualization Diagram + Online Map Toggle */}
+      <CourseRouteMap plan={plan} isOnline={isOnline} />
 
       {/* Maps-grounded logistics section */}
       <section aria-labelledby="maps-logistics-heading" className="space-y-4">

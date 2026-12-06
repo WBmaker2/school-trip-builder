@@ -16,12 +16,14 @@ import { HeaderBar } from "./components/HeaderBar";
 import { InputPanel } from "./components/InputPanel";
 import { SavedPlansDrawer } from "./components/SavedPlansDrawer";
 import { SchoolProfileModal } from "./components/SchoolProfileModal";
+import { VenueCompareModal } from "./components/VenueCompareModal";
 import { BudgetTableTab } from "./components/tabs/BudgetTableTab";
 import { DispatchCheckTab } from "./components/tabs/DispatchCheckTab";
 import { ParentNoticeTab } from "./components/tabs/ParentNoticeTab";
 import { PlanDocumentTab } from "./components/tabs/PlanDocumentTab";
 import { SafetyManualTab } from "./components/tabs/SafetyManualTab";
 import { VENUE_PRESETS, type VenuePreset } from "./data/venuePresets";
+import { useFieldDarkMode } from "./hooks/useFieldDarkMode";
 import { useFieldTripGenerator } from "./hooks/useFieldTripGenerator";
 import { usePlanHistory } from "./hooks/usePlanHistory";
 import { usePwaInstall } from "./hooks/usePwaInstall";
@@ -86,6 +88,7 @@ export default function App() {
   });
 
   const { isOnline, canInstall, promptInstall } = usePwaInstall();
+  const { isDark, toggleDarkMode } = useFieldDarkMode();
 
   const handleAutoSaved = useCallback((snapshots: SavedPlanSnapshot[]) => {
     setSavedPlans(snapshots);
@@ -109,6 +112,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("plan");
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [compareModalOpen, setCompareModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -161,6 +165,14 @@ export default function App() {
       showToast(`"${preset.title}"(${preset.tag}) 추천 코스 조건을 입력란에 반영했습니다.`);
     },
     [handleChangeForm, schoolProfile, showToast]
+  );
+
+  const handleApplyComparedVenue = useCallback(
+    (placeName: string) => {
+      handleChangeForm({ placeName, waypoints: [] });
+      showToast(`선정된 장소("${placeName}")를 기안 조건 입력란에 반영했습니다.`);
+    },
+    [handleChangeForm, showToast]
   );
 
   const handleSaveSchoolProfile = useCallback(
@@ -365,7 +377,9 @@ export default function App() {
         savedCount={savedPlans.length}
         schoolProfileName={schoolProfile?.schoolName || undefined}
         isOnline={isOnline}
+        isDark={isDark}
         canInstallPwa={canInstall}
+        onToggleDarkMode={toggleDarkMode}
         onInstallPwa={handleInstallPwa}
         onOpenSchoolProfile={() => setProfileModalOpen(true)}
         onOpenApiKeyModal={() => setApiModalOpen(true)}
@@ -385,6 +399,7 @@ export default function App() {
           onGenerate={handleGenerate}
           onLoadSample={handleLoadSample}
           onApplyPreset={handleApplyPreset}
+          onOpenCompareModal={() => setCompareModalOpen(true)}
           onOpenApiKeyModal={() => setApiModalOpen(true)}
           onDismissError={clearError}
         />
@@ -463,6 +478,7 @@ export default function App() {
                 {activeTab === "safety" && (
                   <SafetyManualTab
                     plan={activePlan}
+                    isOnline={isOnline}
                     onChangePlan={updatePlan}
                   />
                 )}
@@ -485,6 +501,8 @@ export default function App() {
                 {activeTab === "dispatch" && (
                   <DispatchCheckTab
                     plan={activePlan}
+                    isDark={isDark}
+                    onToggleDarkMode={toggleDarkMode}
                     onChangePlan={updatePlan}
                     onToast={showToast}
                   />
@@ -565,6 +583,17 @@ export default function App() {
       </main>
 
       {/* Modals & Drawers */}
+      <VenueCompareModal
+        isOpen={compareModalOpen}
+        apiKey={apiKey}
+        form={form}
+        presets={presets}
+        onClose={() => setCompareModalOpen(false)}
+        onApplySelectedVenue={handleApplyComparedVenue}
+        onOpenApiKeyModal={() => setApiModalOpen(true)}
+        onToast={showToast}
+      />
+
       <SchoolProfileModal
         isOpen={profileModalOpen}
         profile={schoolProfile}
