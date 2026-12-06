@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  BookOpen,
   Bus,
   Check,
   ChevronDown,
@@ -8,9 +9,12 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  IdCard,
+  Loader2,
   Mail,
   MapPinned,
   Package,
+  Presentation,
   Printer,
   Redo2,
   RefreshCw,
@@ -21,6 +25,7 @@ import {
   buildPlainTextDocument,
   downloadHwpxFile,
 } from "../services/hwpx/hwpxBuilder";
+import { downloadSafetyDeckPptx } from "../services/pptx/safetyDeckBuilder";
 import type {
   ApprovalLineConfig,
   FieldTripPlan,
@@ -43,9 +48,9 @@ interface ExportMenuProps {
 }
 
 const APPROVAL_OPTIONS: Array<{ value: ApprovalLineConfig; label: string }> = [
-  { value: "4step", label: "4칸 (담당·부장·교감·교장)" },
-  { value: "3step", label: "3칸 (담당·교감·교장)" },
-  { value: "none", label: "결재란 숨김" },
+  { value: "4step", label: "4칸 결재" },
+  { value: "3step", label: "3칸 결재" },
+  { value: "none", label: "숨김" },
 ];
 
 export function ExportMenu({
@@ -65,6 +70,7 @@ export function ExportMenu({
   const [requeryOpen, setRequeryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [exportingMode, setExportingMode] = useState<HwpxExportMode | null>(null);
+  const [exportingPptx, setExportingPptx] = useState(false);
 
   const hwpxRef = useRef<HTMLDivElement>(null);
   const requeryRef = useRef<HTMLDivElement>(null);
@@ -99,6 +105,22 @@ export function ExportMenu({
     }
   };
 
+  const handleDownloadPptx = async () => {
+    setExportingPptx(true);
+    try {
+      const filename = await downloadSafetyDeckPptx(plan);
+      onToast(`안전교육 슬라이드(${filename}) 다운로드를 시작했습니다.`);
+    } catch (err) {
+      onToast(
+        err instanceof Error
+          ? `.pptx 생성 오류: ${err.message}`
+          : ".pptx 슬라이드 생성 중 오류가 발생했습니다."
+      );
+    } finally {
+      setExportingPptx(false);
+    }
+  };
+
   const handleCopyText = async () => {
     const text = buildPlainTextDocument(plan, "combined");
     try {
@@ -116,7 +138,7 @@ export function ExportMenu({
   return (
     <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-5">
       <div className="flex flex-wrap items-center gap-2">
-        {/* .hwpx Download Dropdown (7 official modes) */}
+        {/* .hwpx Download Dropdown (9 official & student forms + bilingual inside Tab 4) */}
         <div ref={hwpxRef} className="relative">
           <button
             type="button"
@@ -137,7 +159,7 @@ export function ExportMenu({
           {hwpxOpen && (
             <div
               role="menu"
-              className="absolute left-0 top-full z-30 mt-1.5 w-80 max-w-[90vw] rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
+              className="absolute left-0 top-full z-30 mt-1.5 max-h-[76dvh] w-82 max-w-[92vw] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
             >
               {/* Approval line setting inside dropdown */}
               <div className="mb-2 rounded-lg bg-slate-50 px-2.5 py-2">
@@ -156,11 +178,7 @@ export function ExportMenu({
                           : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
                       }`}
                     >
-                      {opt.value === "4step"
-                        ? "4칸 결재"
-                        : opt.value === "3step"
-                          ? "3칸 결재"
-                          : "숨김"}
+                      {opt.label}
                     </button>
                   ))}
                 </div>
@@ -220,7 +238,7 @@ export function ExportMenu({
 
               <div className="my-1.5 border-t border-slate-100" />
               <p className="px-2.5 py-1 text-[10px] font-bold tracking-wide text-slate-400">
-                실무 부속 공문 서식 (추가 API 소모 없음)
+                실무 부속 공문 서식
               </p>
 
               <button
@@ -287,31 +305,84 @@ export function ExportMenu({
                   </p>
                 </div>
               </button>
+
+              <div className="my-1.5 border-t border-slate-100" />
+              <p className="px-2.5 py-1 text-[10px] font-bold tracking-wide text-slate-400">
+                학생 지도 · 현장 배부 자료
+              </p>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => handleDownloadHwpx("worksheet")}
+                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-slate-50"
+              >
+                <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-violet-700" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    학생용 현장 탐구 활동지 (.hwpx)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {plan.meta.schoolLevel} 맞춤형 사전 질문·미션·안전약속·소감
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => handleDownloadHwpx("safety_cards")}
+                className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-slate-50"
+              >
+                <IdCard className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    학생 미아방지 안전카드 A4 8분할 (.hwpx)
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    호차·집결지·미아 대처 3단계 절취형 목걸이 카드
+                  </p>
+                </div>
+              </button>
             </div>
           )}
         </div>
 
+        {/* Safety Education PPTX Direct Download Button */}
+        <button
+          type="button"
+          onClick={handleDownloadPptx}
+          disabled={exportingPptx}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 transition-colors hover:bg-amber-100 disabled:opacity-50"
+          title="교실 투사용 출발 전 안전교육 슬라이드(.pptx) 즉시 생성"
+        >
+          {exportingPptx ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Presentation className="h-3.5 w-3.5 text-amber-700" aria-hidden="true" />
+          )}
+          <span>{exportingPptx ? "PPT 생성 중..." : "안전교육 .pptx"}</span>
+        </button>
+
         <button
           type="button"
           onClick={() => window.print()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
         >
           <Printer className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
-          <span className="hidden sm:inline">A4 인쇄 / PDF</span>
-          <span className="sm:hidden">인쇄</span>
+          <span className="hidden sm:inline">A4 인쇄</span>
         </button>
 
         <button
           type="button"
           onClick={handleCopyText}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
         >
           {copied ? (
             <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
           ) : (
             <Copy className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
           )}
-          <span className="hidden sm:inline">{copied ? "복사됨" : "텍스트 복사"}</span>
+          <span className="hidden md:inline">{copied ? "복사됨" : "텍스트 복사"}</span>
         </button>
 
         {/* Undo / Redo */}
@@ -368,7 +439,7 @@ export function ExportMenu({
                 ? "무료 Maps/Search 쿼리 할당량을 아끼기 위해 필요한 섹션만 선택 재조회합니다"
                 : "API 키를 설정하면 선택 섹션 재조회를 사용할 수 있습니다"
             }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${isBusy ? "animate-spin" : ""}`}

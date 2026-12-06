@@ -1,13 +1,20 @@
 import JSZip from "jszip";
-import type { FieldTripPlan, HwpxExportMode } from "../../types/fieldTrip";
+import type {
+  FieldTripPlan,
+  HwpxExportMode,
+  NoticeLanguage,
+} from "../../types/fieldTrip";
 import { calculateBudgetSummary, calculateItemSubtotal, formatKrw } from "../budgetCalculator";
 import { calculateSettlementSummary } from "../settlementCalculator";
+import { buildBilingualNoticeBodyFragments } from "./builders/bilingualNoticeSectionXml";
 import { buildBusCheckBodyFragments } from "./builders/busCheckSectionXml";
 import { buildBusRosterBodyFragments } from "./builders/busRosterSectionXml";
 import { buildNoticeBodyFragments } from "./builders/noticeSectionXml";
 import { buildPlanBodyFragments } from "./builders/planSectionXml";
 import { buildPreVisitBodyFragments } from "./builders/preVisitSectionXml";
+import { buildSafetyCardBodyFragments } from "./builders/safetyCardSectionXml";
 import { buildSettlementBodyFragments } from "./builders/settlementSectionXml";
+import { buildWorksheetBodyFragments } from "./builders/worksheetSectionXml";
 import {
   buildSectionCloseTag,
   buildSectionOpenTag,
@@ -25,7 +32,15 @@ import { sanitizeFilenameSegment } from "./xmlEscape";
 
 export const HWPX_MIMETYPE = "application/hwp+zip";
 
-export function buildSection0Xml(plan: FieldTripPlan, mode: HwpxExportMode): string {
+export interface HwpxBuildOptions {
+  bilingualLang?: NoticeLanguage;
+}
+
+export function buildSection0Xml(
+  plan: FieldTripPlan,
+  mode: HwpxExportMode,
+  options?: HwpxBuildOptions
+): string {
   const ids = createXmlIdGenerator();
   const fragments: string[] = [];
 
@@ -52,6 +67,21 @@ export function buildSection0Xml(plan: FieldTripPlan, mode: HwpxExportMode): str
       break;
     case "bus_roster":
       fragments.push(...buildBusRosterBodyFragments(plan, ids));
+      break;
+    case "worksheet":
+      fragments.push(...buildWorksheetBodyFragments(plan, ids));
+      break;
+    case "bilingual_notice":
+      fragments.push(
+        ...buildBilingualNoticeBodyFragments(
+          plan,
+          ids,
+          options?.bilingualLang ?? "en"
+        )
+      );
+      break;
+    case "safety_cards":
+      fragments.push(...buildSafetyCardBodyFragments(plan, ids));
       break;
     case "combined":
     default:
@@ -114,6 +144,24 @@ export function buildPlainTextDocument(plan: FieldTripPlan, mode: HwpxExportMode
     (plan.busAssignments ?? []).forEach((b) => {
       lines.push(`- ${b.busNumber}호차: ${b.classLabels} (학생 ${b.studentCount}명, 교사 ${b.teacherCount}명)`);
     });
+    return lines.join("\n");
+  }
+
+  if (mode === "worksheet") {
+    lines.push(`[${plan.meta.placeName} 학생용 현장체험학습 탐구 활동지]`);
+    lines.push(`대상: ${plan.meta.schoolLevel} ${plan.meta.grade} | 일시: ${plan.meta.tripDate}`);
+    return lines.join("\n");
+  }
+
+  if (mode === "bilingual_notice") {
+    lines.push(`[${plan.meta.schoolName || "○○학교"} 다국어 병기 가정통신문]`);
+    lines.push(plan.parentNotice.headline);
+    return lines.join("\n");
+  }
+
+  if (mode === "safety_cards") {
+    lines.push(`[${plan.meta.schoolName || "○○학교"} A4 8분할 학생 안전카드]`);
+    lines.push(`장소: ${plan.meta.placeName} | 일시: ${plan.meta.tripDate}`);
     return lines.join("\n");
   }
 
@@ -189,9 +237,14 @@ export function buildPlainTextDocument(plan: FieldTripPlan, mode: HwpxExportMode
   return lines.join("\n");
 }
 
-export function getHwpxFilename(plan: FieldTripPlan, mode: HwpxExportMode): string {
+export function getHwpxFilename(
+  plan: FieldTripPlan,
+  mode: HwpxExportMode,
+  options?: HwpxBuildOptions
+): string {
   const place = sanitizeFilenameSegment(plan.meta.placeName);
   const grade = sanitizeFilenameSegment(plan.meta.grade);
+  const langSuffix = options?.bilingualLang ? `_${options.bilingualLang}` : "";
   const modeLabels: Record<HwpxExportMode, string> = {
     plan: "기본계획서_안전예산",
     notice: "가정통신문_참가동의서",
@@ -200,6 +253,9 @@ export function getHwpxFilename(plan: FieldTripPlan, mode: HwpxExportMode): stri
     bus_check: "전세버스_안전점검표",
     settlement: "결과보고서_정산서",
     bus_roster: "호차별_배차인원점검표",
+    worksheet: "학생_탐구활동지",
+    bilingual_notice: `다국어병기_가정통신문${langSuffix}`,
+    safety_cards: "학생안전카드_8분할",
   };
   return `현장체험학습_${modeLabels[mode]}_${grade}_${place}.hwpx`;
 }
@@ -216,6 +272,12 @@ function getDocumentTitle(plan: FieldTripPlan, mode: HwpxExportMode): string {
       return `${plan.meta.grade} 현장체험학습 결과보고서 및 정산서`;
     case "bus_roster":
       return `${plan.meta.grade} 호차별 배차 및 인원 점검표`;
+    case "worksheet":
+      return `${plan.meta.placeName} 학생용 현장 탐구 활동지`;
+    case "bilingual_notice":
+      return `${plan.meta.schoolName || "○○학교"} 다국어 병기 가정통신문`;
+    case "safety_cards":
+      return `${plan.meta.grade} 현장체험학습 학생 안전카드 (A4 8분할)`;
     default:
       return plan.document.title;
   }
@@ -227,7 +289,8 @@ function getDocumentTitle(plan: FieldTripPlan, mode: HwpxExportMode): string {
  */
 export async function buildHwpxBuffer(
   plan: FieldTripPlan,
-  mode: HwpxExportMode
+  mode: HwpxExportMode,
+  options?: HwpxBuildOptions
 ): Promise<Uint8Array> {
   const zip = new JSZip();
 
@@ -244,7 +307,7 @@ export async function buildHwpxBuffer(
     compression: "DEFLATE",
   });
   zip.file("Contents/header.xml", buildHeaderXml(), { compression: "DEFLATE" });
-  zip.file("Contents/section0.xml", buildSection0Xml(plan, mode), {
+  zip.file("Contents/section0.xml", buildSection0Xml(plan, mode, options), {
     compression: "DEFLATE",
   });
   zip.file("Preview/PrvText.txt", buildPlainTextDocument(plan, mode), {
@@ -261,15 +324,16 @@ export async function buildHwpxBuffer(
 
 export async function downloadHwpxFile(
   plan: FieldTripPlan,
-  mode: HwpxExportMode
+  mode: HwpxExportMode,
+  options?: HwpxBuildOptions
 ): Promise<string> {
-  const bytes = await buildHwpxBuffer(plan, mode);
+  const bytes = await buildHwpxBuffer(plan, mode, options);
   const buffer = bytes.buffer.slice(
     bytes.byteOffset,
     bytes.byteOffset + bytes.byteLength
   ) as ArrayBuffer;
   const blob = new Blob([buffer], { type: HWPX_MIMETYPE });
-  const filename = getHwpxFilename(plan, mode);
+  const filename = getHwpxFilename(plan, mode, options);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

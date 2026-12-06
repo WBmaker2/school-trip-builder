@@ -3,6 +3,7 @@ import {
   type FieldTripFormInput,
   type FieldTripPlan,
   type SavedPlanSnapshot,
+  type SchoolProfile,
   type UnitPricePresets,
 } from "../types/fieldTrip";
 import { DEFAULT_UNIT_PRICE_PRESETS } from "./budgetCalculator";
@@ -13,7 +14,20 @@ const STORAGE_KEYS = {
   SAVED_PLANS: "stb_saved_plans_v1",
   UNIT_PRESETS: "stb_unit_price_presets_v1",
   LAST_FORM: "stb_last_form_v1",
+  SCHOOL_PROFILE: "stb_school_profile_v1",
 } as const;
+
+export const DEFAULT_SCHOOL_PROFILE: SchoolProfile = {
+  schoolName: "",
+  departureRegion: "",
+  schoolLevel: "초등학교",
+  defaultApprovalLine: "4step",
+  defaultMealOption: "도시락",
+  busUnitPrice: DEFAULT_UNIT_PRICE_PRESETS.busUnitPrice,
+  mealUnitPrice: DEFAULT_UNIT_PRICE_PRESETS.mealUnitPrice,
+  insuranceUnitPrice: DEFAULT_UNIT_PRICE_PRESETS.insuranceUnitPrice,
+  accommodationUnitPrice: DEFAULT_UNIT_PRICE_PRESETS.accommodationUnitPrice ?? 55000,
+};
 
 const MAX_SAVED_PLANS = 10;
 
@@ -232,5 +246,36 @@ export const storageManager = {
       STORAGE_KEYS.LAST_FORM,
       JSON.stringify(normalizeFormInput(form))
     );
+  },
+
+  getSchoolProfile(): SchoolProfile | null {
+    if (!isBrowserStorageAvailable()) return null;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEYS.SCHOOL_PROFILE);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<SchoolProfile>;
+      return {
+        ...DEFAULT_SCHOOL_PROFILE,
+        ...parsed,
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  setSchoolProfile(profile: SchoolProfile): void {
+    if (!isBrowserStorageAvailable()) return;
+    window.localStorage.setItem(STORAGE_KEYS.SCHOOL_PROFILE, JSON.stringify(profile));
+    this.setUnitPricePresets({
+      busUnitPrice: profile.busUnitPrice,
+      mealUnitPrice: profile.mealUnitPrice,
+      insuranceUnitPrice: profile.insuranceUnitPrice,
+      accommodationUnitPrice: profile.accommodationUnitPrice,
+    });
+  },
+
+  clearSchoolProfile(): void {
+    if (!isBrowserStorageAvailable()) return;
+    window.localStorage.removeItem(STORAGE_KEYS.SCHOOL_PROFILE);
   },
 };

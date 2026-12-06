@@ -15,6 +15,7 @@ import { ExportMenu } from "./components/ExportMenu";
 import { HeaderBar } from "./components/HeaderBar";
 import { InputPanel } from "./components/InputPanel";
 import { SavedPlansDrawer } from "./components/SavedPlansDrawer";
+import { SchoolProfileModal } from "./components/SchoolProfileModal";
 import { BudgetTableTab } from "./components/tabs/BudgetTableTab";
 import { DispatchCheckTab } from "./components/tabs/DispatchCheckTab";
 import { ParentNoticeTab } from "./components/tabs/ParentNoticeTab";
@@ -23,6 +24,7 @@ import { SafetyManualTab } from "./components/tabs/SafetyManualTab";
 import { VENUE_PRESETS, type VenuePreset } from "./data/venuePresets";
 import { useFieldTripGenerator } from "./hooks/useFieldTripGenerator";
 import { usePlanHistory } from "./hooks/usePlanHistory";
+import { usePwaInstall } from "./hooks/usePwaInstall";
 import {
   downloadPlanJsonFile,
   parsePlanBundle,
@@ -38,6 +40,7 @@ import type {
   FieldTripFormInput,
   RequerySection,
   SavedPlanSnapshot,
+  SchoolProfile,
   UnitPricePresets,
 } from "./types/fieldTrip";
 
@@ -56,15 +59,33 @@ const WORKSPACE_TABS: Array<{
 
 export default function App() {
   const [apiKey, setApiKey] = useState<string>(() => storageManager.getApiKey());
+  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile | null>(() =>
+    storageManager.getSchoolProfile()
+  );
   const [presets, setPresets] = useState<UnitPricePresets>(() =>
     storageManager.getUnitPricePresets()
   );
   const [savedPlans, setSavedPlans] = useState<SavedPlanSnapshot[]>(() =>
     storageManager.getSavedPlans()
   );
-  const [form, setForm] = useState<FieldTripFormInput>(
-    () => storageManager.getLastForm() ?? DEFAULT_FORM_INPUT
-  );
+  const [form, setForm] = useState<FieldTripFormInput>(() => {
+    const savedForm = storageManager.getLastForm();
+    if (savedForm) return savedForm;
+    const profile = storageManager.getSchoolProfile();
+    if (profile) {
+      return {
+        ...DEFAULT_FORM_INPUT,
+        schoolName: profile.schoolName || DEFAULT_FORM_INPUT.schoolName,
+        departureRegion:
+          profile.departureRegion || DEFAULT_FORM_INPUT.departureRegion,
+        schoolLevel: profile.schoolLevel,
+        mealOption: profile.defaultMealOption,
+      };
+    }
+    return DEFAULT_FORM_INPUT;
+  });
+
+  const { isOnline, canInstall, promptInstall } = usePwaInstall();
 
   const handleAutoSaved = useCallback((snapshots: SavedPlanSnapshot[]) => {
     setSavedPlans(snapshots);
@@ -87,6 +108,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("plan");
   const [apiModalOpen, setApiModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -128,11 +150,63 @@ export default function App() {
 
   const handleApplyPreset = useCallback(
     (preset: VenuePreset) => {
-      handleChangeForm(preset.formPatch);
+      const mergedPatch: Partial<FieldTripFormInput> = {
+        ...preset.formPatch,
+        ...(schoolProfile?.schoolName ? { schoolName: schoolProfile.schoolName } : {}),
+        ...(schoolProfile?.departureRegion
+          ? { departureRegion: schoolProfile.departureRegion }
+          : {}),
+      };
+      handleChangeForm(mergedPatch);
       showToast(`"${preset.title}"(${preset.tag}) 추천 코스 조건을 입력란에 반영했습니다.`);
     },
-    [handleChangeForm, showToast]
+    [handleChangeForm, schoolProfile, showToast]
   );
+
+  const handleSaveSchoolProfile = useCallback(
+    (nextProfile: SchoolProfile) => {
+      storageManager.setSchoolProfile(nextProfile);
+      setSchoolProfile(nextProfile);
+      setPresets({
+        busUnitPrice: nextProfile.busUnitPrice,
+        mealUnitPrice: nextProfile.mealUnitPrice,
+        insuranceUnitPrice: nextProfile.insuranceUnitPrice,
+        accommodationUnitPrice: nextProfile.accommodationUnitPrice,
+      });
+      handleChangeForm({
+        schoolName: nextProfile.schoolName || form.schoolName,
+        departureRegion: nextProfile.departureRegion || form.departureRegion,
+        schoolLevel: nextProfile.schoolLevel,
+        mealOption: nextProfile.defaultMealOption,
+      });
+      updatePlan((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        approvalLine: nextProfile.defaultApprovalLine,
+        meta: {
+          ...prev.meta,
+          schoolName: nextProfile.schoolName || prev.meta.schoolName,
+          departureRegion:
+            nextProfile.departureRegion || prev.meta.departureRegion,
+        },
+      }));
+      showToast("우리 학교 기본 프로필을 저장하고 현재 폼·결재선에 반영했습니다.");
+    },
+    [form.departureRegion, form.schoolName, handleChangeForm, showToast, updatePlan]
+  );
+
+  const handleClearSchoolProfile = useCallback(() => {
+    storageManager.clearSchoolProfile();
+    setSchoolProfile(null);
+    showToast("저장된 우리 학교 기본 프로필을 초기화했습니다.");
+  }, [showToast]);
+
+  const handleInstallPwa = useCallback(async () => {
+    const accepted = await promptInstall();
+    if (accepted) {
+      showToast("현장체험학습 기안서 빌더를 기기에 앱으로 설치했습니다.");
+    }
+  }, [promptInstall, showToast]);
 
   const handleSaveApiKey = useCallback(
     (nextKey: string) => {
@@ -289,6 +363,11 @@ export default function App() {
       <HeaderBar
         hasApiKey={Boolean(apiKey)}
         savedCount={savedPlans.length}
+        schoolProfileName={schoolProfile?.schoolName || undefined}
+        isOnline={isOnline}
+        canInstallPwa={canInstall}
+        onInstallPwa={handleInstallPwa}
+        onOpenSchoolProfile={() => setProfileModalOpen(true)}
         onOpenApiKeyModal={() => setApiModalOpen(true)}
         onOpenSavedDrawer={() => setDrawerOpen(true)}
       />
@@ -397,7 +476,9 @@ export default function App() {
                 {activeTab === "notice" && (
                   <ParentNoticeTab
                     plan={activePlan}
+                    apiKey={apiKey}
                     onChangePlan={updatePlan}
+                    onOpenApiKeyModal={() => setApiModalOpen(true)}
                     onToast={showToast}
                   />
                 )}
@@ -484,6 +565,14 @@ export default function App() {
       </main>
 
       {/* Modals & Drawers */}
+      <SchoolProfileModal
+        isOpen={profileModalOpen}
+        profile={schoolProfile}
+        onClose={() => setProfileModalOpen(false)}
+        onSaveProfile={handleSaveSchoolProfile}
+        onClearProfile={handleClearSchoolProfile}
+      />
+
       <ApiKeyModal
         isOpen={apiModalOpen}
         apiKey={apiKey}

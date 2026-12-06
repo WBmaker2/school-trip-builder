@@ -13,7 +13,42 @@ export type HwpxExportMode =
   | "pre_visit"
   | "bus_check"
   | "settlement"
-  | "bus_roster";
+  | "bus_roster"
+  | "worksheet"
+  | "bilingual_notice"
+  | "safety_cards";
+
+export type NoticeLanguage = "en" | "zh" | "vi" | "ja";
+
+export interface TranslatedParentNotice {
+  lang: NoticeLanguage;
+  languageLabel: string;
+  headline: string;
+  greeting: string;
+  summaryItems: {
+    label: string;
+    value: string;
+  }[];
+  preparationItems: string[];
+  safetyNotice: string;
+  consentDeadline: string;
+  consentTitle: string;
+  consentAgreementLine: string;
+  mobileAlertText: string;
+  translatedAt: string;
+}
+
+export interface SchoolProfile {
+  schoolName: string;
+  departureRegion: string;
+  schoolLevel: SchoolLevel;
+  defaultApprovalLine: ApprovalLineConfig;
+  defaultMealOption: MealOption;
+  busUnitPrice: number;
+  mealUnitPrice: number;
+  insuranceUnitPrice: number;
+  accommodationUnitPrice: number;
+}
 
 export type ActiveTab = "plan" | "safety" | "budget" | "notice" | "dispatch";
 
@@ -273,6 +308,7 @@ export interface FieldTripPlan {
   budgetItems: BudgetItem[];
   roundUpTo100: boolean;
   parentNotice: ParentNotice;
+  translatedNotices?: Partial<Record<NoticeLanguage, TranslatedParentNotice>>;
   busAssignments?: BusAssignment[];
   citations: {
     maps: PlaceCitation[];

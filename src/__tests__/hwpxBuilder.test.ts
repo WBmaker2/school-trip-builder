@@ -133,9 +133,18 @@ describe("hwpxBuilder (KS X 6101 / OWPML)", () => {
       fireEvacuationNote: "비상구 사전 확인",
     };
 
-    const modes = ["plan", "pre_visit", "bus_check", "settlement", "bus_roster"] as const;
+    const modes = [
+      "plan",
+      "pre_visit",
+      "bus_check",
+      "settlement",
+      "bus_roster",
+      "worksheet",
+      "bilingual_notice",
+      "safety_cards",
+    ] as const;
     for (const mode of modes) {
-      const buffer = await buildHwpxBuffer(plan, mode);
+      const buffer = await buildHwpxBuffer(plan, mode, { bilingualLang: "en" });
       const firstHeader = inspectFirstZipLocalHeader(buffer);
       expect(firstHeader.fileName).toBe("mimetype");
       expect(firstHeader.compressionMethod).toBe(0);

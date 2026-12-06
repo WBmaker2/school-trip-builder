@@ -3,10 +3,12 @@ import {
   Bus,
   CheckSquare,
   CloudRain,
+  CloudSun,
   ExternalLink,
   Hospital,
   MapPin,
   Moon,
+  Navigation,
   Phone,
   Search,
   Square,
@@ -50,6 +52,59 @@ export function SafetyManualTab({ plan, onChangePlan }: SafetyManualTabProps) {
           <MapPin className="h-4 w-4 shrink-0 text-[#1E3A8A]" aria-hidden="true" />
           <span>{plan.safety.venueAddress}</span>
         </p>
+
+        {/* Quick Directions & Weather Links */}
+        <div className="no-print mt-3 flex flex-wrap gap-2">
+          <a
+            href={`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+              plan.meta.departureRegion || plan.meta.schoolName || "서울"
+            )}&destination=${encodeURIComponent(
+              plan.meta.placeName
+            )}&travelmode=driving`}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="directions-venue-link"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-semibold text-[#1E3A8A] transition-colors hover:bg-blue-100"
+          >
+            <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              <span translate="no" className="whitespace-nowrap">
+                Google Maps
+              </span>{" "}
+              길찾기 (출발지 → 체험장소)
+            </span>
+            <ExternalLink className="h-3 w-3 opacity-70" aria-hidden="true" />
+          </a>
+
+          {plan.safety.emergencyHospitals[0] && (
+            <a
+              href={`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+                plan.meta.placeName
+              )}&destination=${encodeURIComponent(
+                plan.safety.emergencyHospitals[0].name
+              )}&travelmode=driving`}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="directions-er-link"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50/70 px-3 py-1.5 text-xs font-semibold text-red-800 transition-colors hover:bg-red-100"
+            >
+              <Hospital className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>최단거리 응급실 길찾기</span>
+              <ExternalLink className="h-3 w-3 opacity-70" aria-hidden="true" />
+            </a>
+          )}
+
+          <a
+            href={`https://www.weather.go.kr/w/index.do`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+          >
+            <CloudSun className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+            <span>기상청 날씨·미세먼지 확인</span>
+            <ExternalLink className="h-3 w-3 opacity-70" aria-hidden="true" />
+          </a>
+        </div>
       </header>
 
       {/* Maps-grounded logistics section */}

@@ -3,6 +3,7 @@ import {
   Bus,
   CheckCircle2,
   Download,
+  IdCard,
   RotateCcw,
   Users,
 } from "lucide-react";
@@ -117,6 +118,11 @@ export function DispatchCheckTab({
     onToast(`호차별 배차·인원 점검표(${filename}) 다운로드를 시작했습니다.`);
   };
 
+  const handleDownloadSafetyCards = async () => {
+    const filename = await downloadHwpxFile(plan, "safety_cards");
+    onToast(`학생 미아방지 안전카드 A4 8분할(${filename}) 다운로드를 시작했습니다.`);
+  };
+
   return (
     <div className="mx-auto max-w-[920px] space-y-6">
       {/* Section 1: Bus Roster Editor */}
@@ -149,6 +155,14 @@ export function DispatchCheckTab({
             >
               <Download className="h-3.5 w-3.5" />
               배차표 .hwpx
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadSafetyCards}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+            >
+              <IdCard className="h-3.5 w-3.5" />
+              학생 안전카드 (8분할 .hwpx)
             </button>
           </div>
         </header>
@@ -384,6 +398,60 @@ export function DispatchCheckTab({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 3: Student Lost-Child Safety Card Preview */}
+      <section className="no-print rounded-xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <IdCard className="h-4.5 w-4.5 text-rose-700" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-950">
+                학생 미아방지·집결 안전카드 미리보기 (A4 8분할 절취용)
+              </h3>
+              <p className="text-xs text-slate-500">
+                목걸이·배낭 케이스 크기로 A4 1장에 8장씩 출력되는 .hwpx 서식입니다.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleDownloadSafetyCards}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+          >
+            <Download className="h-3.5 w-3.5" />
+            8분할 안전카드 .hwpx
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {assignments.slice(0, 2).map((bus) => (
+            <div
+              key={bus.busNumber}
+              className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50/50 p-3.5 text-[11px] leading-relaxed text-slate-700"
+            >
+              <p className="font-bold text-[#1E3A8A]">
+                [{plan.meta.schoolName || "○○학교"} 현장체험학습 안전카드]
+              </p>
+              <p className="mt-1">
+                장소: <strong>{plan.meta.placeName}</strong> ({plan.meta.tripDate})
+              </p>
+              <p>
+                소속: {plan.meta.grade} ____반 ____번 &nbsp; 이름: __________
+              </p>
+              <p>
+                차량: <strong className="text-rose-700">{bus.busNumber}호차</strong> | 귀교 집합:{" "}
+                {plan.meta.endTime} 전 안내 장소
+              </p>
+              <div className="my-2 border-t border-slate-200 pt-1.5 text-[10px] text-slate-600">
+                <p className="font-bold text-slate-800">★ 길을 잃었을 때 3단계 약속</p>
+                <p>1) 당황하지 말고 그 자리에 멈춰 서기</p>
+                <p>2) 가까운 안내데스크·직원에게 도움 요청</p>
+                <p>3) 비상연락(수기): 010-____-____ / 긴급 119</p>
               </div>
             </div>
           ))}
